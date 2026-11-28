@@ -1,0 +1,32 @@
+{
+  "name": "flying-airplane-2",
+  "version": "2.5.3",
+  "description": "A cute low-poly flight game on top of a serious flight-dynamics simulation.",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "build": "bash tools/build.sh",
+    "serve": "python3 -m http.server 8080 -d dist",
+    "test:flight": "node tools/flight-test.mjs",
+    "lint": "eslint src tools",
+    "test:fbw": "node tools/fbw-test.mjs",
+    "test:recovery": "node tools/recover-mc.mjs x29 40",
+    "test:cm": "node tools/cm-sweep.mjs x29",
+    "test:structure": "node tools/structure-test.mjs",
+    "test:fcs-models": "node tools/fcs-models.mjs",
+    "test:signature": "node tools/signature-test.mjs",
+    "test:flutter": "node tools/flutter-scan.mjs",
+    "test:ase": "node tools/ase-check.mjs flanker 0.9",
+    "bench": "node tools/bench.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "esbuild": "^0.28.2",
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "eslint": "^9.39.5"
+  }
+}

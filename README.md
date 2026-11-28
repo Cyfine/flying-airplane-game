@@ -1,0 +1,227 @@
+# the Flying airplane · 2.0
+
+A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
+toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
+with a control-law workbench you can retune in flight, structural damage and aeroelasticity,
+terrain-driven wind, and a climate-coherent procedural world.
+
+```
+npm install
+npm run build        # -> dist/  (static, no server logic)
+npm run serve        # http://localhost:8080
+npm run test:flight  # headless flight-model test bench (Node)
+```
+
+## What is in it
+
+| | |
+|---|---|
+| Flight | 6-DOF rigid body, per-surface aerodynamics (lift curve, stall, induced drag, ground effect), inertia tensor from parts |
+| Control | smoothed control surfaces, optional fly-by-wire: flight-path hold, turn coordination, wing leveller, 4.5 g limiter |
+| Terrain | domain-warped continents + ridged mountains + hills + beach shaping, generated in Web Workers |
+| Collision | exact per-triangle terrain heights, tree canopy/trunk hits, water entry, ice |
+| Damage | per-part health; wings, tail, gear, engine detach; asymmetric lift makes a one-winged plane roll |
+| Destruction | every part becomes a rigid body (impulse contacts, Coulomb friction, buoyancy), burning wreckage, falling trees |
+| Water | Gerstner waves, Beer–Lambert absorption, refraction, depth-based shore foam, ripples from splashes and wake, freezes in winter |
+| Seasons | 75 s seasons, palette blended through shared uniforms, music streamed and cross-faded |
+| Trees | 2 instanced draws for ~20k trees, swap-remove slot allocator, near-field shadow proxy |
+| Loop | fixed 120 Hz physics (240 Hz aircraft sub-steps) + render interpolation |
+| Rendering | HDR → water/particles with depth → bloom → ACES → FXAA, dynamic resolution |
+| Audio | engine, wind, stall horn, GPWS, explosions all synthesised; music re-encoded 128 kbps and streamed |
+
+## Aircraft (keys 1–6)
+
+Every aircraft is one data table in `src/aircraft/types/` — parts (mass, box), lifting surfaces
+(area, aspect ratio, lift slope, stall angle, incidence, control mixing), collision probes, engine
+and camera. The physics code is identical for all five; only the numbers differ.
+Measured with `npm run test:flight`:
+
+| | glide | roll rate | top speed | static margin | character |
+|---|---|---|---|---|---|
+| **Aviator** | 7:1 | 108°/s | 318 km/h | 27 cm | stable taildragger |
+| **Sailplane** | **34:1** | 58°/s | — | 18 cm | AR 29, no engine; soar in thermals and ridge lift; adverse yaw |
+| **Extra** | 6:1 | **410°/s** | 437 km/h | **9 cm** | symmetric wing, T/W > 1, assist off by default |
+| **Delta** | 4.5:1 | 102°/s | **786 km/h** | 27 cm | tailless, elevons (pitch+roll mixing), slow-spooling turbofan, afterburner |
+| **Otter** | 7:1 | 81°/s | 268 km/h | 48 cm | floatplane: displacement hump → planing on the step → lift-off |
+| **X-29** | — | 178°/s (FBW) | — | **−78 cm (−35 % MAC)** | forward-swept wing, all-moving canards; open-loop T₂ ≈ 0.3 s — flyable only with the computer |
+
+(margins after adding downwash; see `npm run test:fbw`)
+
+* **Auto-trim**: on load, two nested bisections find the elevator trim where the pitching moment
+  is zero *and* lift equals weight at the type's design speed; the same evaluation reports the
+  static margin (distance from CG to neutral point).
+* **Air mass** (`world/AirMass.js`): seasonal wind with a gusty boundary layer, ridge lift
+  `w = V_wind · ∇h`, and thermals (Gaussian core + sinking ring, life cycles, leaning downwind).
+  Cumulus clouds are parked on top of the strongest thermals. Aerodynamics use velocity relative to
+  the air, so airspeed ≠ groundspeed and crosswinds are real.
+* **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
+  doesn't fake a climb.
+
+## 2.5 — aeroelasticity and aeroservoelasticity (settings → 气动弹性)
+
+`aircraft/Aeroelastic.js`: every wing strip is a 2-DOF typical section (bending h, torsion θ about the
+elastic axis; section CG x_θ behind it). Aero couples back through Δα = θ − ḣ/V − κ·tanΛ·h/y; two-term
+Wagner lag (half the elastic lift at once, half with τ ≈ 1.7c/V) plus Theodorsen's non-circulatory
+torsion damping. Torsional stiffness is *designed*: k_θ = q_D·A·C_Lα·a puts static divergence at a chosen
+multiple of V_NE (reversal then follows at √(a/(a+d)) of it). The AC slides aft through the transonic
+range, so divergence fades there. Strips sub-step 6× (1440 Hz) on aero linearised about the last full
+evaluation. X-29: 30° forward sweep with composite tailoring (κ = 0.15; lab button turns it off).
+
+Elastic wing ↔ airframe coupling (2.5.2, found on the Gossamer: 22 of 100 kg is wing, 1.2 Hz):
+- the airframe receives the SAME Wagner-lagged elastic lift the wing carries (not a quasi-steady copy);
+- the wing's inertial reaction −(mḧ − Sθ̈) goes back into the airframe, and each section feels the
+  body's specific force (inertia relief);
+- the elastic lift increment goes through the real stalling lift curve, not its tangent;
+- wings carry a jig twist: built so the 1 g design-point flight shape is the rigid design shape;
+- runaway threshold scales with the limit-load deflection (soft wings bend a lot legitimately).
+
+The flight computer's models always see a RIGID wing (\`fm._fcsEval\`): it has no sensor for wing twist,
+so elastic effects reach it only through the gyros and their notches. (Letting the NDI read the
+simulator's instantaneous twist created a fake aeroservoelastic loop: Camel/Wright/trainer limit cycles.)
+
+Flight computer sensor chain: gyros (+ optional noise) → two cascaded RBJ notches at the first bending
+and torsion frequencies → control laws; INDI differentiates the filtered rates. Lab toggles: noise,
+notch, tailoring, aeroelastic.
+
+Tools: `flutter-scan.mjs` (passive flutter vs V_NE, 1 g hold, sustained-oscillation criterion),
+`aeroelastic-test.mjs` (divergence/reversal), `ase-check.mjs` (computer × notch × noise),
+`flutter-design.mjs` (mass-balance bisection), `bench.mjs` (cost: ~0.4 % of a 60 fps frame rigid,
+see bench output for elastic).
+
+## 2.4 — structures, fault-tolerant control, seven new aircraft
+
+**Structure** (`aircraft/Structure.js`, setting: off · real · +fatigue). Allowable surface pressure
+p_lim = n_limit·W/S; per-surface limit load L = p_lim·A·k. Beyond limit: yield — a permanent washout
+twist that makes the aeroplane fly crooked; beyond 1.5× (ultimate): the part fails; above V_NE (EAS):
+flutter builds until a tail surface lets go; Palmgren–Miner fatigue (S-N slope 3, game-compressed)
+weakens surfaces. The FBW lowers its G limit while rolling (rolling-pull asymmetry). Creaks before it breaks.
+
+**What the flight computer believes** (stability lab): NDI with τ_m(u) = τ_nom(u) + correction —
+oracle (reads the simulator: a cheat), A nominal (undamaged design → steady-state error),
+B adaptive (RLS on the torque residual and ΔB, λ = 0.995), C INDI (correction = measured I·ω̇ + ω×Iω
+− τ_nom(act): incremental, insensitive to damage). Lab buttons shoot off part of a wing / pitch
+surface / fin. `node tools/fcs-models.mjs` compares the four under identical damage.
+
+**Aircraft** (13): + Flyer 1903 (canard, unstable, wing warping, contra-rotating pushers),
+hang glider (no surfaces — weight shift moves the CG: τ = −d × F_aero), Camel (rotary engine:
+gyroscopic −ω×h and torque reaction), Flanker (LERX, tailerons, ±15° TVC inside the aero model so NDI
+uses it; DIRECT Cobra to ~60–80° α), Albatross (human power ηP/V, stamina), U-2 (19 km, Mach-dependent
+C_Lmax: the coffin corner on the speed tape), Ekranoplan (span-scaled ground effect, 260 t).
+
+Also fixed on the way: ISA above 11 km (was clamped — tropopause/stratosphere added), the trim solver
+(grid + refine; the nested bisection failed on non-monotonic M(α)), ground effect now scales with span
+for every aircraft (McCormick), FCS speed floors scale with each type, airborne starts begin in trim.
+
+## Two layers (2.3)
+
+**The toy** (default): title, score/fuel/season, one paper "pill" with speed, height and
+throttle, friendly speech bubbles ("失速了！推一点杆，加油门"), three keys on the start screen.
+**The instruments** (Tab): glass PFD, tapes, FCS and airframe panels, knowledge cards, stability lab.
+The two layers are two materials — opaque paper + rounded Fredoka vs translucent glass + IBM Plex Mono —
+so opening the instruments *feels* like lifting the lid. The first time is animated (a scan line wipes the
+avionics in), explained by a card, and unlocks the X-29. Breadcrumbs in the toy layer point there
+(after your first stall, after a few minutes of flying).
+
+Esc opens the pause menu (resume · aircraft · settings · controls · respawn). Settings persist in
+localStorage (`ui/Settings.js`): quality preset (dynamic-resolution cap, shadows, pixel ratio), FOV,
+camera shake, master/music/effects volume, invert pitch, HUD layer, knowledge cards.
+
+## Physics added in 2.2
+
+* **ISA atmosphere**: density and speed of sound vs altitude; prop thrust ∝ σ, jet ∝ σ^0.7.
+* **Compressibility**: Prandtl–Glauert lift slope, Lock's 4th-power wave-drag rise above M_crit,
+  aerodynamic centre sliding from 25 % to 50 % chord through the transonic range.
+* **Downwash** on tails: ε = 2·C_L/(π·AR) (dε/dα ≈ 0.4) — tails are less effective, margins shrink.
+* **Actuators**: surfaces move at a finite rate; the FCS commands, the actuator follows.
+* **Strip wings** for the X-29 (root stalls before tip — the forward-sweep signature).
+
+## Flight control (`aircraft/FlightControl.js`) — key L, lab key K
+
+| law | stick means | computer does |
+|---|---|---|
+| NORMAL | pitch → load factor Nz (neutral = hold flight path); roll → roll rate (neutral = hold bank) | NDI inner loop + α-limit (on α̇), G-limit, bank protection, turn coordination |
+| SAS | surface deflection | adds rate damping only — an unstable airframe still diverges |
+| DIRECT | surface deflection | nothing |
+
+**Nonlinear dynamic inversion**: every tick, the control-effectiveness matrix B = ∂τ/∂u is
+obtained by finite differences of the simulator's own aero model; the surfaces are set to
+u = u₀ + B⁺(I·ω̇_des + ω×Iω − τ(u₀)). Same idea as computed-torque control of a robot arm.
+
+### Departure recovery (2.2.1)
+
+Switching an unstable airframe to DIRECT/SAS and back used to be unrecoverable. Three causes, three fixes:
+
+1. **Model** — post-stall aerodynamics had the aeroplane tumbling forever (M(α) > 0 from 0° to 165°).
+   Now separated strips push at mid-chord (flat plate), reversed flow at 75 % chord, and fuselage
+   crossflow drag acts at the body's planform centroid with local flow (so it also damps rotation).
+   `npm run test:cm` prints M(α) over ±180° for u = −1/0/+1.
+2. **Law** — NORMAL (Nz, γ-hold) is a small-α law. Outside the envelope the FCS enters RECOVERY:
+   kill rates → nose into the relative wind (α→0, β→0) → level. Deep-stall trap (static moment can't
+   win) → automatic **pitch rocking** (F-16 MPO): push with the pitch motion, window the amplitude.
+3. **Allocation** — at saturation the linear B is wrong (a stalled canard gives *less* moment with more
+   deflection). Saturated axes are re-solved by a 1-D search over the real aero model.
+
+X-29 also carries a **spin chute** (key G): ½ρV²·CdS at the tail, torn off above 60 kN (~380 km/h),
+auto-jettisoned on recovery. `npm run test:recovery`: 40/40 random departures recovered,
+median 7 s / ~1.3 km (≈ 6 s / 1.1 km with the chute) — so the X-29 now starts at 2500 m.
+
+`aircraft/Stability.js` linearises the short-period mode at the current condition
+(L_α, M_α, M_q by finite differences) → poles, ζ/ωn or time-to-double, static margin.
+The HUD's stability lab plots the poles on the s-plane while you drag the CG.
+
+## Teaching HUD
+
+Canvas PFD (horizon, ladder, waterline vs flight-path marker — the gap *is* α, AoA indexer with
+stall/limit marks, G meter with commanded Nz), speed tape with stall band at the current load
+factor and V_md, altitude tape with terrain, FCS panel (stick vs actual surface per axis), airframe
+panel (margin, T₂ or ζ/ωn, Ps = (T−D)V/W, Mach, ρ, downwash), and event-triggered knowledge cards.
+
+## Architecture
+
+```mermaid
+graph TD
+  main[main.js · Game loop] --> pipe[render/Pipeline]
+  main --> plane[aircraft/Airplane]
+  main --> world[world/World facade]
+  main --> rig[camera/CameraRig]
+  main --> hud[ui/Hud] & audio[audio/AudioEngine] & input[core/Input]
+  plane --> fm[aircraft/FlightModel · physics only]
+  plane --> model[aircraft/AirplaneModel · visuals only]
+  fm -. queries .-> world
+  world --> terrain[world/Terrain] --> worker[terrain.worker.js]
+  terrain --> hf[world/heightfield · shared by worker + physics]
+  world --> water[world/Water] & seasons[world/Seasons] & trees[world/TreeField]
+  plane --> debris[physics/Debris] & fx[fx/Effects → fx/Particles]
+  spec[aircraft/spec.js] --> fm & model
+```
+
+Rules the code follows:
+
+* **One source of truth per concept.** `spec.js` defines parts once; mass, inertia, aerodynamics,
+  collision probes, visuals and debris are derived from it. `heightfield.js` is the only definition
+  of the terrain and runs identically in the worker and on the main thread.
+* **Physics never imports rendering.** `FlightModel` and `Debris` talk to a five-method `World`
+  interface (`groundHeight`, `groundNormal`, `waterHeight`, `iceFactor`, `forEachTreeNear`), which
+  is why `tools/flight-test.mjs` can run them in Node with a flat fake world.
+* **No allocation in hot loops.** Module-level scratch vectors.
+* **All tunables in `config.js` / `spec.js`.**
+
+## Flight model in one screen
+
+For every lifting surface *s* (left/right wing, tailplane, fin):
+
+```
+v_s   = v + ω × r_s                    local airflow (rotation ⇒ damping for free)
+α_s   = atan2(-v·n, v·f) + incidence + δ_control
+C_L   = C_Lα·α (linear) → blends to 0.95·sin 2α past stall
+C_D   = C_D0 + C_L²/(π e AR) + 1.15·sin²α
+F_s   = ½ρ|v_s|² S (C_L·l̂ + C_D·d̂),   τ += r_s × F_s
+```
+
+Then thrust (fixed-pitch prop, falls off with speed), fuselage drag, gravity, gear spring-dampers,
+hard-point penalty contacts, water buoyancy and drag. Integration is semi-implicit Euler for
+translation and Euler's rigid-body equations `I·ω̇ = τ − ω × Iω` in the body frame.
+Static stability, dihedral effect, weathervaning, spins and the roll of a one-winged plane all
+emerge from this; none of it is scripted.
+
+Press **F** in-game to draw the per-surface force vectors (red = stalled).

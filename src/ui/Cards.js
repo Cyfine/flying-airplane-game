@@ -1,0 +1,154 @@
+/**
+ * Event-triggered knowledge cards: each fires once per session, the first time the thing
+ * it explains actually happens to you. Chinese text, English terms in parentheses.
+ */
+export const CARDS = {
+  law_NORMAL: {
+    tag: '飞控', title: '正常法则 NORMAL law',
+    body: '杆量 = 指令：前后杆是<b>过载 (load factor, Nz)</b>，左右杆是<b>滚转角速度 (roll rate)</b>。松杆保持航迹和坡度。内环是<b>非线性动态逆 (NDI)</b>：每 1/120 秒对气动模型数值求导，算出能产生目标角加速度的舵面位置——和机械臂的<b>计算力矩控制 (computed torque)</b> 同一思路。',
+  },
+  law_SAS: {
+    tag: '飞控', title: '增稳 SAS (stability augmentation)',
+    body: '杆直接控制舵面，计算机只叠加<b>角速度阻尼</b>。阻尼能压住振荡，但<b>治不了静不稳定</b>：不稳定的飞机仍会发散，只是慢一点。看左下角：杆量和舵面不再一致——差值就是阻尼器。',
+  },
+  law_DIRECT: {
+    tag: '飞控', title: '直接法则 DIRECT law',
+    body: '没有计算机，杆 = 舵面。你感受到的就是机体本身的气动特性。空客在多重故障后会降级到这一档 (<b>control law degradation</b>)。',
+  },
+  x29: {
+    tag: '机型', title: 'X-29：只有电脑能飞的飞机',
+    body: '<b>前掠翼 (forward-swept wing)</b> + <b>全动鸭翼 (canard)</b>。重心在<b>中性点 (neutral point)</b> 后约 0.8 m（≈ −35% MAC），开环<b>倍幅时间 (time to double)</b> 约 0.4 s——NASA 测得的人类可控极限约 1/3 s。看左下角：你不动杆，鸭翼也在不停地动。按 <b>K</b> 打开稳定性实验室，按 <b>L</b> 切到 SAS / DIRECT 试试。',
+  },
+  fsw: {
+    tag: '气动', title: '前掠翼为什么先从翼根失速',
+    body: '后掠翼的展向流把边界层推向翼尖，翼尖先失速、副翼失效；<b>前掠翼正好相反</b>，翼根先失速，外段副翼在大迎角仍有效。代价是<b>气动弹性发散 (aeroelastic divergence)</b>——X-29 用复合材料铺层裁剪 (aeroelastic tailoring) 才解决。',
+  },
+  stall: {
+    tag: '气动', title: '失速 Stall',
+    body: '迎角超过<b>临界迎角 (critical AoA)</b>，气流分离，升力骤降、阻力剧增。PFD 左侧迎角条上的红线就是失速迎角。改出：<b>推杆减小迎角</b>，而不是拉杆。',
+  },
+  alphaLimit: {
+    tag: '保护', title: '迎角保护 α-limit',
+    body: '飞控把迎角卡在琥珀线以下，你再拉也不会失速——这叫<b>无忧操纵 (carefree handling)</b>。它限制的是 α̇ = q − γ̇：航迹可以继续转，迎角不再增加。此时拉不出更大过载，瓶颈是速度。',
+  },
+  gLimit: {
+    tag: '保护', title: '过载保护 G-limit',
+    body: '杆量对应的是过载指令，飞控不会让 Nz 超过结构极限。右侧 G 表上的青色三角 = 指令过载，彩色条 = 实际过载。',
+  },
+  bank: {
+    tag: '保护', title: '坡度保护 Bank protection',
+    body: '超过 67° 飞控不再继续滚；松杆后自动回到 33°（<b>螺旋稳定性 spiral stability</b> 被人为加了进来）。',
+  },
+  backside: {
+    tag: '性能', title: '阻力曲线背面 Back side of the power curve',
+    body: '你比<b>最小阻力速度 Vmd</b>（速度带上的琥珀三角）还慢：越慢诱导阻力越大，需要更多推力才能维持。这里拉杆只会更慢更掉高度——<b>先加油门</b>。',
+  },
+  ps: {
+    tag: '性能', title: '剩余功率 Specific excess power Ps',
+    body: 'Ps = (T − D)·V / W，单位 m/s：你获得<b>能量高度 (energy height, h + V²/2g)</b> 的速率。正值能加速或爬升，负值在消耗能量。Boyd 的<b>能量机动理论 (E-M theory)</b> 就建立在它上面。',
+  },
+  thermal: {
+    tag: '气象', title: '热气流 Thermal',
+    body: '你在上升气流里。盘旋留在核心就能爬升；中心通常在<b>积云 (cumulus)</b> 下方，边缘是下沉环。听<b>总能量变高表 (TE vario)</b>：哔声越密，上升越强。',
+  },
+  transonic: {
+    tag: '气动', title: '跨音速 Transonic',
+    body: '局部气流超音速，出现<b>激波 (shock wave)</b>：<b>波阻 (wave drag)</b> 按 (M − M_crit)⁴ 急增，<b>气动中心 (aerodynamic center)</b> 从 25% 弦长后移向 50%，飞机变得更稳定——看右下角静稳定裕度在变大。',
+  },
+  groundEffect: {
+    tag: '气动', title: '地面效应 Ground effect',
+    body: '离地小于半个翼展时，翼尖涡被地面压扁，<b>诱导阻力下降、升力增加</b>——所以拉平时飞机会“飘”。',
+  },
+  spool: {
+    tag: '发动机', title: '发动机迟滞 Spool lag',
+    body: '涡扇转速是一阶滞后：推油门后约 1.5 s 推力才跟上。低速时要<b>提前</b>加油门。',
+  },
+  departure: {
+    tag: '稳定性', title: '失控 Departure',
+    body: '不稳定机体在没有闭环控制时，扰动按 e^(λt) 指数增长。这就是右半平面极点 (RHP pole)。<b>X-29：1 秒后舵面已经压不住</b>。按 <b>L</b> 回到 NORMAL，计算机会进入<b>改出模式</b>；速度 &lt; 380 km/h 时按 <b>G</b> 放反尾旋伞 (spin chute)。预计掉高约 1 km。',
+  },
+  recovery: {
+    tag: '飞控', title: '改出模式 Departure recovery',
+    body: '包线外 (|α| 很大、侧滑、翻滚) 时，“杆 = 过载”这种小迎角法则失去意义——α=120° 时“拉杆要更多 G”方向是反的。计算机换目标：<b>先杀角速度</b>，再让<b>机头对准相对气流</b> (α→0, β→0)，最后改平。舵面打满后，NDI 不再相信线性 B 矩阵，而是沿每个轴扫描真实气动模型找最大力矩——<b>带约束的控制分配 (constrained control allocation)</b>：失速的鸭翼多偏反而力矩变小 (control reversal)。',
+  },
+  deepStall: {
+    tag: '气动', title: '深失速 Deep stall',
+    body: '某个大迎角下俯仰力矩恰好为零、且舵面全偏也翻不过去——一个<b>稳定的错误平衡点</b>。F-16 就有这个问题，飞行员要用 <b>MPO (manual pitch override)</b> 手动“摇杆”：<b>顺着</b>俯仰运动打满舵，每摆一次振幅变大——<b>共振泵能</b>，和荡秋千一样。现在计算机在替你摇。',
+  },
+  chute: {
+    tag: '试飞', title: '反尾旋伞 Spin chute',
+    body: 'X-29 2 号机做大迎角试飞时尾部装了伞。伞在重心后很远处产生阻力，像箭羽一样把机头<b>拉向来流</b>——它不依赖机翼是否失速，所以在所有舵面都失效时仍然有效。代价：吊带有<b>载荷上限</b>，½ρV²·CdS 超了就撕 (≈380 km/h)。改出后计算机自动抛伞；手动再按 <b>G</b>。',
+  },
+  adverseYaw: {
+    tag: '气动', title: '逆偏航 Adverse yaw',
+    body: '压坡度时，下偏副翼那侧升力大、<b>诱导阻力</b>也大，机头先往反方向偏。长翼展的滑翔机最明显。用 Q/E 方向舵协调，或让 NORMAL 自动协调。',
+  },
+  reveal: {
+    tag: '揭开', title: '其实，这是一个飞行动力学仿真',
+    body: '你刚才飞的每一秒，都是每秒 240 次积分出来的：每块翼面单独算升力和阻力，6 自由度刚体，随高度变化的空气密度，会失速、会散架。左下是<b>飞控计算机</b>，右下是<b>机体特性</b>。试试 <b>F</b> 看受力箭头、<b>K</b> 开稳定性实验室、<b>L</b> 关掉飞控。<b>X-29 已解锁</b>（按 6）。',
+  },
+  structure: {
+    tag: '结构', title: '限制载荷与极限载荷 Limit & ultimate load',
+    body: '每架飞机都有一张 <b>V-n 图</b>（机动包线）：低速时失速先限制你，高速时结构限制你。超过<b>限制载荷</b> (limit load) 金属屈服，<b>永久变形</b>——机翼弯了就弹不回来，飞机会一直往一边偏。超过 <b>1.5 倍</b>（极限载荷 ultimate，安全系数来自适航规章）就断。<b>滚转中拉杆</b>最危险：上扬的那侧机翼多扛载荷，所以飞控在滚转时自动降低 G 限制。',
+  },
+  flutter: {
+    tag: '结构', title: '颤振 Flutter',
+    body: '超过<b>永不超越速度 V_NE</b>，气动力和结构弹性开始互相喂能量：翼面扭一下 → 升力变 → 扭得更多。几秒内振幅指数增长，尾翼往往先掉。真实飞机的 V_NE 主要就是由颤振试飞定的——试飞员一点点加速，同时监测振动的阻尼，阻尼接近 0 就停。',
+  },
+  fatigue: {
+    tag: '结构', title: '疲劳 Fatigue · Miner 法则',
+    body: '低于限制载荷也会坏，只是慢。每个载荷循环消耗 1/N 的寿命（<b>S-N 曲线</b>：载荷越大 N 越小，大致是幂律）。累计 <b>D = Σ nᵢ/Nᵢ</b> 到 1 就出裂纹，强度开始下降（<b>Palmgren–Miner 线性累积</b>）。真实的循环用<b>雨流计数</b> (rainflow counting) 从载荷历史里数出来。这里时间被压缩了：一分钟限制载荷 ≈ 一辈子。',
+  },
+  damaged: {
+    tag: '飞控', title: '残损飞行：飞控知道多少？',
+    body: '同一个损伤，四种计算机：<b>上帝视角</b>（直接读仿真器，现实中不存在）；<b>A 名义模型</b>（还按完好的飞机算 → 留下稳态误差）；<b>B 自适应</b>（RLS 在线估计模型残差和舵效变化，先偏一下再收敛）；<b>C INDI</b>（不预测力矩，直接用陀螺测出的角加速度做增量修正——对损伤天生不敏感）。在实验室里打掉一块翼面，换着试。',
+  },
+  aeroelastic: {
+    tag: '结构', title: '气动弹性 Aeroelasticity',
+    body: '机翼不是刚体：升力作用在<b>弹性轴</b>之前 → 把前缘往上扭 → 迎角更大 → 升力更大。动压到 q_D 时扭转刚度被抵消：<b>发散</b>。副翼的升力作用在弹性轴之后 → 把机翼往反方向扭，高速时抵消副翼本身：<b>副翼反效</b>（压右杆往左滚）。弯曲和扭转经由滞后的气动力交换能量：<b>颤振</b>。电传飞控还会用陀螺“看到”机翼振动并去纠正它——<b>气动伺服弹性</b>，所以每架电传飞机的陀螺信号上都有<b>结构陷波滤波器</b>。',
+  },
+  lab: {
+    tag: '稳定性', title: '静稳定裕度与根轨迹',
+    body: '<b>静稳定裕度 (static margin)</b> = 中性点到重心的距离。&gt;0 像碗里的球，&lt;0 像山顶的球。拖动重心滑块，看<b>短周期 (short-period)</b> 的两个极点：一对共轭复根 → 合并到实轴 → 一个越过虚轴进入右半平面。这就是 A 矩阵的特征值。',
+  },
+};
+
+const URGENT = new Set(['reveal', 'departure', 'recovery', 'deepStall', 'chute', 'structure', 'flutter']);
+
+export class Cards {
+  constructor(container) {
+    this.el = container;
+    this.seen = new Set();
+    this.queue = [];
+    this.showing = null;
+    this.el.addEventListener('click', () => this.dismiss());
+  }
+
+  trigger(id, vars = {}) {
+    if (this.seen.has(id) || !CARDS[id]) return;
+    this.seen.add(id);
+    if (URGENT.has(id)) {
+      // what is happening right now beats background reading: jump the queue, replace the card
+      this.queue.unshift({ id, vars });
+      if (this.showing && !URGENT.has(this.showing.id)) { this.queue.splice(1, 0, this.showing); this.showing = null; this.next(); return; }
+    } else this.queue.push({ id, vars });
+    if (!this.showing) this.next();
+  }
+
+  next() {
+    const item = this.queue.shift();
+    if (!item) { this.showing = null; this.el.classList.remove('on'); return; }
+    const c = CARDS[item.id];
+    this.showing = item;
+    this.el.innerHTML = `<div class="tag">${c.tag} · 知识卡</div><h3>${c.title}</h3><p>${c.body}</p><small>click to dismiss · 点击关闭</small>`;
+    this.el.classList.add('on');
+    clearTimeout(this.timer);
+    this.timer = setTimeout(() => this.dismiss(), 14000);
+  }
+
+  dismiss() {
+    this.el.classList.remove('on');
+    clearTimeout(this.timer);
+    setTimeout(() => this.next(), 350);
+  }
+}
