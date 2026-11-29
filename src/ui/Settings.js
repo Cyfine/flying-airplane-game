@@ -14,11 +14,12 @@ export const DEFAULTS = Object.freeze({
   invertPitch: false,     // false: S / ↓ pulls the nose up (flight-sim convention)
   hud: 'simple',          // simple | pro
   cards: true,            // knowledge cards in instrument mode
-  structure: 'off',
-  aeroelastic: false,     // wings bend and twist: divergence, aileron reversal, flutter, ASE       // off | real | fatigue — over-G yields/breaks parts, V_NE flutter, fatigue
+  structure: 'fatigue',   // off | real | fatigue — over-G yields/breaks parts, V_NE flutter, fatigue. On by default: breaking it is half the fun
+  aeroelastic: true,      // wings bend and twist: divergence, aileron reversal, flutter, ASE
   fcsModel: 'indi',       // oracle | nominal | adaptive | indi — what the flight computer believes
   discovered: false,      // has opened the instruments at least once (unlocks the X-29)
   landforms: '',          // comma-separated ids of the landforms flown over (the map's checklist)
+  rev: 2,                 // which defaults this player has been given (2: damage and aeroelasticity on)
 });
 
 export const QUALITY = Object.freeze({
@@ -34,6 +35,14 @@ export class Settings {
     try {
       const raw = JSON.parse(localStorage.getItem(KEY) ?? '{}');
       for (const k of Object.keys(DEFAULTS)) if (typeof raw[k] === typeof DEFAULTS[k]) this.values[k] = raw[k];
+      // rev 2 turned structural damage and aeroelasticity on by default: players still on the old
+      // defaults move over once (a later explicit "off" is saved with rev 2 and stays off)
+      if (!(raw.rev >= 2)) {
+        if (this.values.structure === 'off') this.values.structure = DEFAULTS.structure;
+        if (this.values.aeroelastic === false) this.values.aeroelastic = DEFAULTS.aeroelastic;
+        this.values.rev = DEFAULTS.rev;
+        localStorage.setItem(KEY, JSON.stringify(this.values));
+      }
     } catch { /* storage blocked or corrupt: defaults */ }
     if (!QUALITY[this.values.quality]) this.values.quality = DEFAULTS.quality;
   }
@@ -54,7 +63,7 @@ export class Settings {
   }
 
   reset() {
-    const keep = { discovered: this.values.discovered, landforms: this.values.landforms };
+    const keep = { discovered: this.values.discovered, landforms: this.values.landforms, rev: DEFAULTS.rev };
     for (const [k, v] of Object.entries(DEFAULTS)) this.set(k, k in keep ? keep[k] : v);
   }
 }

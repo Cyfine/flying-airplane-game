@@ -86,6 +86,7 @@ export class Airplane {
     this.prevPos.copy(this.fm.pos);
     this.prevQuat.copy(this.fm.quat);
     this.wreckFocus = null;
+    this.structHit = false;        // has the airframe yielded, fluttered or broken on this flight?
     this.landedBonusGiven = false;
     this.airborneTime = 0;
     this.syncVisual(1);
@@ -197,6 +198,12 @@ export class Airplane {
 
   onStructure(kind, part) {
     const name = PART_ZH[part] ?? part;
+    this.structHit = true;
+    // toy layer: the airframe bending and breaking is on by default — say once that it can be switched off
+    if (this.hud && this.hud.mode !== 'pro' && !this.hud.toldDamageOff) {
+      this.hud.toldDamageOff = true;
+      this.hud.hint('飞机会弯、会断，是真的结构物理。嫌太脆？Esc → 设置里可以关掉', 9000);
+    }
     if (kind === 'yield') { this.hud?.toast(`${name}永久变形了，会一直往一边偏`, 'warn'); this.audio?.creak(1.4); this.hud?.cards.trigger('structure'); }
     if (kind === 'fail') { this.hud?.toast(`${name}结构断裂！`, 'bad'); this.hud?.cards.trigger('structure'); this.hud?.shake(0.6); }
     if (kind === 'flutter') { this.hud?.toast('颤振！超过 V_NE，马上减速', 'bad'); this.hud?.cards.trigger('flutter'); }

@@ -76,6 +76,10 @@ far field next to sub-pixel grain, clouds made of cubes next to a smooth ellipso
 | "flying saucers" | lenticulars drawn as smooth ellipsoid stacks | wave clouds are flat rafts of the same tumbled blocks as the cumulus, far fewer (W₀ ≥ 4.5, one per ridge) |
 | sawtooth ridges and shorelines | every grid cell split along the same diagonal | each cell is split along its flatter diagonal (`diagAD`), same rule in the mesh and in collision |
 
+3.1.1: structural damage (with fatigue) and aeroelasticity are **on by default** — breaking the
+aeroplane is half the fun. In the simple HUD the first structural event, and any crash after one,
+says that both can be switched off in the settings. Players still on the old defaults move over once.
+
 `node tools/world-fuzz.mjs`: 320k samples at four pitches (no NaN), every lake rim holds water,
 coarse-vs-fine height difference per level.
 

@@ -283,7 +283,7 @@ export class Hud {
     if (this.mode !== 'pro') {
       const engineless = fm.engine.kind === 'none';
       let txt = '', kind = '';
-      if (crashed) { txt = '哎呀！按 R 重新起飞'; kind = 'bad'; }
+      if (crashed) { txt = plane.structHit ? '散架了！按 R 重来 · 嫌太脆？Esc → 设置里可以关掉结构损伤' : '哎呀！按 R 重新起飞'; kind = 'bad'; }
       else if (warnings.pullUp) { txt = '要撞上了！快拉起来（S）'; kind = 'bad'; }
       else if (warnings.overspeed) { txt = '太快了！飞机在抖，收油门、拉起来'; kind = 'bad'; }
       else if (warnings.overstress) { txt = '咯吱……机翼受不了了，松一点杆'; kind = 'warn'; }
