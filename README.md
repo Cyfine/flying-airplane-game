@@ -1,4 +1,4 @@
-# the Flying airplane · 3.1
+# the Flying airplane · 3.2
 
 A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
 toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
@@ -56,6 +56,43 @@ Measured with `npm run test:flight`:
   the air, so airspeed ≠ groundspeed and crosswinds are real.
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
+
+## 3.2 — the flight-control workbench (key `U`)
+
+The NORMAL law used to be one block of code. It is now a chain of five replaceable stages driven
+by a **design** object (`aircraft/fcsDesigns.js`), and a panel docked beside the running game edits it:
+
+| Stage | What it decides | Options |
+|---|---|---|
+| shape | raw stick → stick | keyboard ramp speed, expo, dead band |
+| command | what the stick means | pitch: load factor · C\* · pitch rate · climb angle · direct; neutral: hold flight path · trim only · 1 g; C\*U speed stability; roll: rate · bank angle · direct; yaw: coordinated · damper · direct |
+| protect | what the computer refuses | α, G, bank (hard / soft / off), pitch attitude, overspeed, α-floor, flare, G–α taper, on departure: recover · degrade · nothing; override switch |
+| inner | wanted rotation → surfaces | model inversion (NDI/INDI, as before) or per-axis rate PI with or without q̄ gain scheduling |
+| plant | hardware | transport delay, actuator speed, gyro noise, notch, sensor fault (stuck α vane, iced pitot) with or without cross-monitoring |
+
+Presets reproduce publicly documented *behaviour*, not proprietary gains: house NDI (unchanged,
+bit-identical in `tools/fbw-test.mjs`), Airbus style (C\*, hard limits +2.5/−1 g, 33°/67° bank, +30°/−15°
+pitch, 15°/s roll, α-floor, flare, degrades when out of the envelope), Boeing style (C\*U with a trim
+key `J`, soft limits that a held stick overrides), F-16 style (G command, 1 g neutral, G–α taper,
+324°/s, no auto-recovery, MPO on `Space`), Su-27 style (pitch-only FBW, soft limiter, direct link on
+`Space` — the Flanker does a cobra: α 84°, 465 → 295 km/h, `tools/cobra-test.mjs`), attitude mode
+(stick = bank and climb angle, levels itself; the default on touch screens).
+
+- **Bench** (`aircraft/FcsBench.js`): every change re-flies a pitch and a roll step on a clone of the
+  aircraft at your speed and altitude, a few ms per frame, and reports equivalent delay, damping,
+  CAP and roll time constant against simplified MIL-STD-1797 levels.
+- **Ghost** (`aircraft/Ghost.js`): a translucent second aircraft that gets your stick inputs but flies
+  another preset.
+- **Experiments**: 150 ms+ of delay or a slow actuator → PIO; stuck α vane without monitoring → the
+  protection pushes the nose down and keeps pushing; PID without scheduling → too hot fast, too lazy slow.
+- **Input**: gamepad (standard mapping) and on-screen sticks on touch screens (`ui/Touch.js`).
+- Designs persist, and travel as share codes (`FCS1.…`).
+
+`node tools/fcs-presets.mjs`: every preset on every assisted aircraft (bench, 40 s hands-off, full pull,
+full roll). Known limits: the PID inner loop has no model, so on statically unstable airframes
+(X-29, Flanker) it overshoots its G limit — the panel says so; throttle-only flight is not modelled;
+the gamepad path has not been tried on real hardware. SAS at full stick used to be replaced by the
+saturation search (a bug); it is now stick + damping.
 
 ## 3.1 — the naturalness pass
 

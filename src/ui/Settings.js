@@ -17,6 +17,8 @@ export const DEFAULTS = Object.freeze({
   structure: 'fatigue',   // off | real | fatigue — over-G yields/breaks parts, V_NE flutter, fatigue. On by default: breaking it is half the fun
   aeroelastic: true,      // wings bend and twist: divergence, aileron reversal, flutter, ASE
   fcsModel: 'indi',       // oracle | nominal | adaptive | indi — what the flight computer believes
+  fcsPreset: 'default',   // flight-control design in use: a preset id, or 'custom'
+  fcsCustom: '',          // the player's own design, as a share code (aircraft/fcsDesigns.js)
   discovered: false,      // has opened the instruments at least once (unlocks the X-29)
   landforms: '',          // comma-separated ids of the landforms flown over (the map's checklist)
   rev: 2,                 // which defaults this player has been given (2: damage and aeroelasticity on)
@@ -63,7 +65,7 @@ export class Settings {
   }
 
   reset() {
-    const keep = { discovered: this.values.discovered, landforms: this.values.landforms, rev: DEFAULTS.rev };
+    const keep = { discovered: this.values.discovered, landforms: this.values.landforms, rev: DEFAULTS.rev, fcsCustom: this.values.fcsCustom };
     for (const [k, v] of Object.entries(DEFAULTS)) this.set(k, k in keep ? keep[k] : v);
   }
 }

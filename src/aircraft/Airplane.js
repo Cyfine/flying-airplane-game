@@ -38,6 +38,7 @@ export class Airplane {
       crash: (e) => this.onCrash(e),
       partLost: (name, center, vel, angVel) => this.onPartLost(name, center, vel, angVel),
       structure: (kind, part) => this.onStructure(kind, part),
+      fcs: (kind, data) => this.onFcs(kind, data),
       splash: (p, speed) => {
         if (speed < 3) return;
         this.effects.splash(p, Math.min(speed, 45) * 0.5);
@@ -194,6 +195,12 @@ export class Airplane {
       pos: center, quat: this.fm.quat, vel, angVel,
       burn: extra.burn ?? 0, burnPoint: new Vector3(), density: extra.density ?? (name.startsWith('float') ? 250 : 420), kind: name,
     });
+  }
+
+  onFcs(kind, data) {
+    if (kind === 'degraded') { this.hud?.toast(data === 'sensor' ? '传感器不一致 → 飞控降级，保护没了（L 回 NORMAL）' : '飞出包线 → 飞控降级，交还给你（L 回 NORMAL）', 'bad'); this.hud?.cards.trigger('degrade'); }
+    if (kind === 'floor') this.hud?.toast('α-floor：迎角太大，自动加满油门', 'warn');
+    if (kind === 'trim') this.hud?.toast(`已配平到 ${Math.round(data * 3.6)} km/h`, 'info');
   }
 
   onStructure(kind, part) {

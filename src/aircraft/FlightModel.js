@@ -41,7 +41,7 @@ export class FlightModel {
     this.cgShift = 0;
     this.inertia = new Matrix3();
     this.invInertia = new Matrix3();
-    this.input = { pitch: 0, roll: 0, yaw: 0, throttleDelta: 0, brake: false };
+    this.input = { pitch: 0, roll: 0, yaw: 0, throttleDelta: 0, brake: false, override: false, analog: false, instant: false, throttleSet: null };
     this.controls = { pitch: 0, roll: 0, yaw: 0, throttle: 0.75 };   // smoothed pilot stick
     this.cmd = { pitch: 0, roll: 0, yaw: 0 };                         // FCS output
     this.act = { pitch: 0, roll: 0, yaw: 0 };                         // actuator positions
@@ -337,6 +337,22 @@ export class FlightModel {
     if (lost >= 4) this.crash(worldCenter, 'airframe breakup');
   }
 
+  /** Become a copy of another aircraft of the same type at this instant (ghost aircraft, test bench). */
+  copyStateFrom(o) {
+    if (this.cgShift !== o.cgShift) this.setCgShift(o.cgShift);
+    for (const p of Object.values(this.parts)) { p.attached = true; p.health = p.maxHealth; }
+    this.pos.copy(o.pos); this.vel.copy(o.vel); this.quat.copy(o.quat); this.angVel.copy(o.angVel);
+    for (const k of AXES) { this.controls[k] = o.controls[k]; this.cmd[k] = o.cmd[k]; this.act[k] = o.act[k]; }
+    this.controls.throttle = o.controls.throttle;
+    this.fuel = o.fuel; this.rpm = o.rpm; this.spool = o.spool; this.trim = o.trim;
+    this.state = 'flying';
+    this.fcs.reset();
+    this.structure.reset();
+    this.elastic.reset();
+    this.chute.state = 'stowed'; this.chute.inflate = 0; this.chute.load = 0;
+    this.updateTelemetry();
+  }
+
   crash(at, reason = 'impact') {
     if (this.state === 'crashed') return;
     this.state = 'crashed';
@@ -353,7 +369,7 @@ export class FlightModel {
     this.updatePilotInput(dt);
     this.fcs.update(dt);                       // writes this.cmd
     const h = dt / PHYSICS.substeps;
-    const rate = this.type.actuatorRate ?? 4;  // full travel per second (normalized)
+    const rate = (this.type.actuatorRate ?? 4) * this.fcs.design.plant.rate;  // full travel per second (normalized)
     for (let s = 0; s < PHYSICS.substeps; s++) {
       for (const k of AXES) this.act[k] = approach(this.act[k], this.cmd[k], rate, h);
       this._force.set(0, -PHYSICS.gravity * this.mass, 0);
@@ -387,14 +403,22 @@ export class FlightModel {
     this._torque.sub(_d.crossVectors(_e, _c));
   }
 
-  /** Keyboard is binary: smooth it into a stick position. */
+  /**
+   * Raw input → stick position (the first stage of the control chain: fcs.design.shape).
+   * A keyboard is binary, so it is ramped into a stick position; an analogue stick already is one
+   * and is followed closely. Dead band and expo reshape the travel around the centre.
+   */
   updatePilotInput(dt) {
-    const inp = this.input, c = this.controls;
+    const inp = this.input, c = this.controls, sh = this.fcs.design.shape;
     for (const k of AXES) {
-      const target = inp[k];
-      c[k] = approach(c[k], target, Math.abs(target) > Math.abs(c[k]) ? 4 : 6, dt);
+      let target = inp[k];
+      const a = Math.abs(target);
+      if (sh.deadband > 0) target = a <= sh.deadband ? 0 : (Math.sign(target) * (a - sh.deadband)) / (1 - sh.deadband);
+      if (sh.expo > 0) target = (1 - sh.expo) * target + sh.expo * target * target * target;
+      if (inp.instant) { c[k] = target; continue; }
+      c[k] = approach(c[k], target, inp.analog ? 14 : (Math.abs(target) > Math.abs(c[k]) ? 4 : 6) * sh.smooth, dt);
     }
-    c.throttle = clamp(c.throttle + inp.throttleDelta * 0.6 * dt, 0, 1);
+    c.throttle = inp.throttleSet != null ? approach(c.throttle, inp.throttleSet, 1.6, dt) : clamp(c.throttle + inp.throttleDelta * 0.6 * dt, 0, 1);
   }
 
   /** Control deflection of a surface: actuator positions mixed per axis (+ pitch trim). */

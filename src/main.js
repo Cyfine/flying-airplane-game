@@ -23,6 +23,11 @@ import { Pipeline } from './render/Pipeline.js';
 import { Settings, QUALITY } from './ui/Settings.js';
 import { Menu } from './ui/Menu.js';
 import { WorldMap } from './ui/WorldMap.js';
+import { FcsPanel } from './ui/FcsPanel.js';
+import { TouchControls } from './ui/Touch.js';
+import { Ghost } from './aircraft/Ghost.js';
+import { benchRun } from './aircraft/FcsBench.js';
+import { presetDesign, presetById, encodeDesign, decodeDesign } from './aircraft/fcsDesigns.js';
 import { LANDFORMS } from './world/worldgen.js';
 import { isa } from './aircraft/atmosphere.js';
 import { lockedReason } from './ui/planeCards.js';
@@ -138,6 +143,32 @@ class Game {
     this.rig = new CameraRig(this.camera, this.world);
     this.hud.shakeFn = (a) => this.rig.shake(a);
     this.input = new Input(this.renderer.domElement);
+    // ---- flight-control workbench: designs, test bench, ghost aircraft; sticks for touch screens
+    this.ghost = new Ghost(this.scene, this.world);
+    this.fcsPanel = new FcsPanel(document.body, {
+      onDesign: (d, id) => this.setFcsDesign(d, id),
+      onLaw: (law) => this.setLaw(law),
+      onModel: (m) => { this.settings.set('fcsModel', m); this.syncFcsPanel(); this.queueBench(); },
+      onGhost: (id) => this.setGhost(id),
+      onGhostSync: () => this.ghost.sync(this.plane.fm),
+      onSave: () => this.hud.toast('已存为"我的设计"', 'good'),
+      onBench: () => this.queueBench(0),
+    });
+    this.hud.$('bFcs').addEventListener('click', (e) => { e.stopPropagation(); this.fcsPanel.toggle(); });
+    if (TouchControls.wanted()) {
+      this.touch = new TouchControls(document.body, this.input);
+      // first time on a touch screen: start with the design that levels itself when you let go
+      try {
+        if (!localStorage.getItem('flying-airplane.touch') && this.settings.get('fcsPreset') === 'default') this.settings.set('fcsPreset', 'easy');
+        localStorage.setItem('flying-airplane.touch', '1');
+      } catch { /* storage unavailable */ }
+    }
+    {
+      const id = this.settings.get('fcsPreset');
+      this.fcsCustom = decodeDesign(this.settings.get('fcsCustom'));
+      const custom = id === 'custom' && this.fcsCustom;
+      this.setFcsDesign(custom || presetDesign(id), custom ? 'custom' : presetById(id).id, true);
+    }
     this.input.onDrag = (dx, dy) => this.rig.drag(dx, dy);
     this.seasons.onChange((p) => { this.audio.playMusic(p.music); this.hud.toast(p.name, 'season'); });
 
@@ -341,6 +372,61 @@ class Game {
     this.plane.fm.fcs.setLaw(law);
     this.hud.toast(`Control law: ${law}`, law === 'NORMAL' ? 'info' : law === 'SAS' ? 'warn' : 'bad');
     this.hud.cards.trigger('law_' + law);
+    this.syncFcsPanel();
+  }
+
+  // ---------------------------------------------------------------- flight-control workbench
+  /** Install a control design (aircraft/fcsDesigns.js) on the aircraft. It acts in the NORMAL law. */
+  setFcsDesign(design, presetId, quiet = false) {
+    const fcs = this.plane.fm.fcs;
+    fcs.setDesign(design);
+    this.fcsPresetId = presetId;
+    if (presetId === 'custom') this.fcsCustom = fcs.design;
+    if (!quiet) {
+      this.settings.set('fcsPreset', presetId);
+      if (presetId === 'custom') this.settings.set('fcsCustom', encodeDesign(fcs.design));       // your own design survives a reload
+      else if (this.state === 'playing') this.hud.toast(`飞控：${presetById(presetId).name}`, 'info');
+      if (fcs.design.plant.delay >= 0.12) this.hud.cards.trigger('pio');
+    }
+    this.syncFcsPanel();
+    this.queueBench();
+  }
+
+  syncFcsPanel() {
+    const fm = this.plane.fm, f = fm.fcs;
+    this._fcsSeen = f.law + (f.degraded ?? '');
+    this.fcsPanel?.sync({
+      design: f.design, presetId: this.fcsPresetId, law: f.law, model: this.settings.get('fcsModel'), fcs: f,
+      typeName: this.plane.type.name ?? this.plane.type.id, custom: this.fcsCustom ?? null, degraded: f.degraded,
+      unstable: (fm.trimInfo?.margin ?? 1) < 0,
+    });
+  }
+
+  /** A second aircraft flying another design on the same stick inputs (null = off). */
+  setGhost(id) {
+    this.ghostId = id || null;
+    if (this.ghostId) this.ghost.start(this.plane, presetDesign(this.ghostId), this.settings.get('fcsModel')); else this.ghost.stop();
+    this.fcsPanel.setGhost(this.ghostId);
+  }
+
+  /** Re-fly the bench test soon (it runs on a clone, a few milliseconds per frame). */
+  queueBench(delay = 350) {
+    if (!this.fcsPanel?.isOpen || !this.fcsPanel.expanded) return;
+    this._benchAt = performance.now() + delay;
+  }
+
+  pumpBench() {
+    const now = performance.now();
+    if (this._benchAt && now >= this._benchAt) {
+      this._benchAt = 0;
+      const fm = this.plane.fm, speed = Math.max(fm.telemetry.airspeed, 0.9 * fm.type.trimSpeed);
+      this._bench = benchRun(fm.type, fm.fcs.design, { speed, alt: fm.pos.y, model: this.settings.get('fcsModel'), cgShift: fm.cgShift }, 16);
+      this.fcsPanel.benchBusy(speed);
+    }
+    if (!this._bench) return;
+    let r;
+    do { r = this._bench.next(); } while (!r.done && performance.now() - now < 5);
+    if (r.done) { this._bench = null; this.fcsPanel.showBench(r.value); }
   }
 
   /** Teach at the moment it happens: each card fires once, the first time its event occurs. */
@@ -402,6 +488,7 @@ class Game {
     const fm = this.plane.fm;
     const pos = fm.pos.clone(), heading = Math.atan2(-fm.vel.x, -fm.vel.z) || 0;
     this.plane.setType(type);
+    this.syncFcsPanel(); this.queueBench();
     this.hud.resetLabSlider();
     this._typeTime = this.time;
     if (keepPos) {
@@ -476,12 +563,19 @@ class Game {
   }
 
   handleActions() {
+    this.input.pollPad();
     for (const a of this.input.takeActions()) {
       if (this.map.isOpen) { if (a === 'map' || a === 'menu') this.map.close(); continue; }
       if (this.menu.isOpen) { if (a === 'menu') this.menu.close(); continue; }
       if (a === 'menu' || a === 'help') { this.openMenu(a === 'help' ? 'controls' : 'main'); continue; }
       if (a === 'instruments') { this.toggleInstruments(); continue; }
       if (a === 'map') { this.openMap(); continue; }
+      if (a === 'bench') { this.fcsPanel.toggle(); continue; }
+      if (a === 'trim') {
+        const f = this.plane.fm.fcs;
+        if (f.design.pitch.speedStab && f.law === 'NORMAL') f.setTrim(); else if (this.state === 'playing') this.hud.hint('这套飞控不用配平：它没有速度稳定性（Boeing 风格才需要）', 3500);
+        continue;
+      }
       if (['assist', 'lab', 'forces', 'perf', 'chute', 'mfd'].includes(a) && this.settings.get('hud') !== 'pro') {
         if (this.state === 'playing') this.hud.hint('这个在完整仪表里：先按 Tab', 3000);
         continue;
@@ -512,6 +606,9 @@ class Game {
     this.world.here.copy(this.plane.fm.pos);
     this.input.apply(this.plane.fm.input);
     this.plane.fixedUpdate(dt);
+    if (this.ghost.active) {
+      if (this.ghost.fm.type !== this.plane.type) this.setGhost(this.ghostId); else this.ghost.step(dt, this.plane.fm);
+    }
     this.debris.step(dt);
   }
 
@@ -562,6 +659,16 @@ class Game {
     }
     const alpha = running ? this.acc / FIXED_DT : 1;
     this.plane.syncVisual(alpha);
+    this.ghost.render(alpha);
+    this.pumpBench();
+    this.touch?.update(this.plane.fm.controls.throttle);
+    if ((this._fcsTick = (this._fcsTick ?? 0) - dt) <= 0) {
+      this._fcsTick = 0.1;
+      const f = this.plane.fm.fcs;
+      if (this._fcsSeen !== f.law + (f.degraded ?? '')) this.syncFcsPanel();
+      this.fcsPanel.tick(this.plane.fm, this.ghost.active ? this.ghost.sep : null);
+      if (f.protect.ovr && Math.abs(this.plane.fm.telemetry.aoa) > 1.0) this.hud.cards.trigger('cobra');
+    }
     this.debris.sync();
 
     // ---- per-frame world updates
