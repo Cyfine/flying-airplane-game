@@ -12,6 +12,9 @@ npm run serve        # http://localhost:8080
 npm run test:flight  # headless flight-model test bench (Node)
 ```
 
+The four season tracks are not in this repository. Put them in `music/` as `Spring.mp3`,
+`Summer.mp3`, `Fall.mp3` and `Winter.mp3` before building; without them the game runs, just without music.
+
 ## What is in it
 
 | | |
