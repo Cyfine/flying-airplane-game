@@ -15,8 +15,7 @@ npm run test:flight  # headless flight-model test bench (Node)
 Playable build: https://cyfine.github.io/flying-airplane-game/ (deployed from `main` by
 `.github/workflows/pages.yml`).
 
-The four season tracks are not in this repository. Put them in `music/` as `Spring.mp3`,
-`Summer.mp3`, `Fall.mp3` and `Winter.mp3` before building; without them the game runs, just without music.
+The four season tracks live in `music/` (`Spring.mp3`, `Summer.mp3`, `Fall.mp3`, `Winter.mp3`); the build copies them into `dist/music/`.
 
 ## What is in it
 

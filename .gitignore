@@ -1,6 +1,5 @@
 node_modules/
 dist/
 tools/shots/
-music/
 *.zip
 .DS_Store
