@@ -3,3 +3,4 @@ dist/
 tools/shots/
 *.zip
 .DS_Store
+tools/scratch/

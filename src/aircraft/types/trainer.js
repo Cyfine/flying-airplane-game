@@ -43,7 +43,7 @@ export default {
     { part: 'hstab', kind: 'hard', pos: [1.7, 0.45, 4.1] },
     { part: 'vstab', kind: 'hard', pos: [0, 1.85, 4.3] },
   ],
-  engine: { kind: 'prop', maxThrust: 7600, vZeroThrust: 150, idleRpm: 700, maxRpm: 2700, burnFull: 0.55, burnIdle: 0.06 },
+  engine: { kind: 'prop', propD: 1.9, propFx: 0.4, maxThrust: 7600, vZeroThrust: 150, idleRpm: 700, maxRpm: 2700, burnFull: 0.55, burnIdle: 0.06 },
   bodyDrag: { forward: 0.42, side: 2.2, vertical: 3.0 },
   trimSpeed: 52,
   maxG: 4.5,

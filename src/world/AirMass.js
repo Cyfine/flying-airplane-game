@@ -1,4 +1,4 @@
-import { hash2, createNoise2D } from '../math/noise.js';
+import { hash2, createNoise2D, createNoise3D } from '../math/noise.js';
 
 export const CLOUD_BASE = 760;      // m above the regional ground — thermals top out here and cumulus form on top
 const CELL = 650;                   // one potential thermal per cell
@@ -6,12 +6,16 @@ const WAVE_CELL = 320;              // lattice the lee-wave field is evaluated o
 const SCAN_STEP = 350, SCAN_N = 30; // how far upwind a point looks for the ridge that makes its wave (~10 km)
 const BV = 0.012;                   // Brunt–Väisälä frequency N of a stable atmosphere (1/s): λ = 2πU/N
 const gust = createNoise2D(911);
+const turb = [0, 1, 2].map((i) => createNoise3D(4201 + i));   // one field per velocity component
+const OCTAVES = [900, 300, 100, 33];                            // wavelengths (m) the turbulence is built from
 const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const ikey = (ix, iz) => (ix + 200000) * 400009 + (iz + 200000);
 
 /**
  * The moving air the aircraft flies through — shaped by the terrain under it:
- *   wind      season-driven horizontal flow, slower and gustier near the surface
+ *   wind      season-driven horizontal flow, slower near the surface
+ *   gusts     turbulence: a frozen field drifting with the wind, Dryden intensity and scales —
+ *             stronger near the ground, in the lee of ridges, in rotors and in thermals
  *   ridge     air forced up windward slopes (w = V·∇h), sinking in the lee
  *   rotor     the churning roll under the first wave crest, behind and below a ridge line
  *   wave      lee waves: a ridge sets the stable air above it oscillating downwind,
@@ -33,6 +37,8 @@ export class AirMass {
     this.time = 0;
     /** What the last windAt() was made of (m/s): for the HUD and the knowledge cards. */
     this.last = { ridge: 0, wave: 0, rotor: 0, thermal: 0 };
+    this.turbulence = 1;      // 0 = smooth air
+    this._g = { au: [0, 0, 0, 0], aw: [0, 0, 0, 0], ox: 0, oz: 0, sigma: 0 };
     this.lens = [];
     this._scan = 0;
   }
@@ -196,14 +202,13 @@ export class AirMass {
     const agl = y - Math.max(ground, water);
     const L = this.last;
 
-    // boundary layer: slower and gustier near the surface
+    // boundary layer: slower near the surface (the gusts are a field of their own: gustField / gustAt)
     const bl = Math.min(1, 0.55 + Math.max(0, agl) / 300);
-    const g = Math.exp(-Math.max(0, agl) / 220) * (0.6 + speed * 0.12);
-    const n1 = gust(x * 0.01 + this.time * 0.35, z * 0.01), n2 = gust(z * 0.01 - this.time * 0.3, x * 0.01 + 40);
-    out.set(wx * bl + n1 * g, 0, wz * bl + n2 * g);
+    out.set(wx * bl, 0, wz * bl);
+    L.agl = agl; L.speed = speed;
 
     // ridge lift: the slope the wind meets, felt at two scales (the facet under you, and the hillside)
-    let w = gust(x * 0.02 + 7, this.time * 0.5) * g * 0.6;
+    let w = 0;
     L.ridge = 0;
     if (ground > water) {
       const e = 8, E = 140;
@@ -249,5 +254,52 @@ export class AirMass {
     }
     out.y = w + L.thermal;
     return out;
+  }
+
+  /**
+   * Set up the turbulence where windAt() was last asked: returns its intensity σ (m/s).
+   * Low-altitude model of MIL-F-8785C: σ_w = 0.1·W₂₀, σ_u = σ_w / (0.177 + 0.000823h)^0.4 and
+   * scale lengths L_w = h, L_u = h / (0.177 + 0.000823h)^1.2 (h in feet), fading above the
+   * boundary layer. On top: the air tumbling off slopes, the rotor under a lee wave (severe),
+   * and the ragged edges of thermals. The Dryden spectrum L·Ω / (1 + (LΩ)²) decides how the
+   * energy is shared between the octaves — small eddies near the ground, long swells up high.
+   */
+  gustField() {
+    const g = this._g, L = this.last;
+    g.sigma = 0;
+    if (!(this.turbulence > 0)) return 0;
+    const agl = Math.max(3, L.agl ?? 100), hft = Math.min(1000, agl * 3.28), k = 0.177 + 0.000823 * hft;
+    const fade = Math.exp(-Math.max(0, agl - 300) / 800);
+    const extra = 0.12 + 0.3 * Math.abs(L.ridge) * Math.exp(-agl / 500) + 0.55 * L.rotor + 0.3 * Math.abs(L.thermal);
+    const sw = (0.1 * 0.55 * L.speed * fade + extra) * this.turbulence;
+    const su = (0.1 * 0.55 * L.speed * fade / k ** 0.4 + extra) * this.turbulence;
+    const Lw = Math.min(500, Math.max(8, agl)), Lu = Math.min(530, Math.max(20, agl / k ** 1.2));
+    let eu = 0, ew = 0;
+    for (let i = 0; i < 4; i++) {
+      const om = 2 * Math.PI / OCTAVES[i];
+      g.au[i] = (Lu * om) / (1 + (Lu * om) ** 2); eu += g.au[i];
+      g.aw[i] = (Lw * om) / (1 + (Lw * om) ** 2); ew += g.aw[i];
+    }
+    for (let i = 0; i < 4; i++) { g.au[i] = su * Math.sqrt(g.au[i] / eu); g.aw[i] = sw * Math.sqrt(g.aw[i] / ew); }
+    // the field rides on the wind (Taylor's frozen turbulence)
+    const u = this.seasons.uniforms, az = u.uWindAz.value, drift = 0.55 * u.uWindSpeed.value * this.time;
+    g.ox = Math.cos(az) * drift; g.oz = Math.sin(az) * drift;
+    g.sigma = Math.hypot(su, su, sw) / Math.sqrt(3);
+    return g.sigma;
+  }
+
+  /** The gust at a point (m/s, world frame), with the intensity set up by the last gustField(). */
+  gustAt(x, y, z, out) {
+    const g = this._g;
+    let gx = 0, gy = 0, gz = 0;
+    if (g.sigma > 0) {
+      const px = x - g.ox, pz = z - g.oz;
+      for (let i = 0; i < 4; i++) {
+        const f = 1 / (0.5 * OCTAVES[i]), o = i * 37.3;                // one lattice cell = half a wavelength
+        if (g.au[i] > 0.02) { gx += g.au[i] * turb[0](px * f + o, y * f, pz * f); gz += g.au[i] * turb[2](px * f, y * f + o, pz * f); }
+        if (g.aw[i] > 0.02) gy += g.aw[i] * turb[1](px * f, y * f, pz * f + o);
+      }
+    }
+    return out.set(gx, gy, gz);
   }
 }

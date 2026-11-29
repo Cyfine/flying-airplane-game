@@ -210,3 +210,27 @@ export function worley(x, z, cell, seed, out, chance = 1) {
   out.d = Math.sqrt(best); out.id = bid; out.px = bx; out.pz = bz;
   return out;
 }
+
+/**
+ * Seedable 3D value noise, unit variance (quintic-interpolated lattice of ±1 values, scaled).
+ * Cheap and band-limited to about one lattice cell: the turbulence field sums a few octaves of it.
+ */
+export function createNoise3D(seed) {
+  const sd = Math.imul(seed | 0, 0x9e3779b1);
+  const h = (x, y, z) => {
+    let n = Math.imul(x, 0x8da6b343) ^ Math.imul(y, 0xd8163841) ^ Math.imul(z, 0xcb1ab31f) ^ sd;
+    n = Math.imul(n ^ (n >>> 13), 0x5bd1e995);
+    return ((n ^ (n >>> 15)) >>> 0) / 2147483648 - 1;
+  };
+  const fade = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+  return function noise3D(x, y, z) {
+    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+    const u = fade(x - ix), v = fade(y - iy), w = fade(z - iz);
+    const a = h(ix, iy, iz), b = h(ix + 1, iy, iz), c = h(ix, iy + 1, iz), d = h(ix + 1, iy + 1, iz);
+    const e = h(ix, iy, iz + 1), f = h(ix + 1, iy, iz + 1), g = h(ix, iy + 1, iz + 1), k = h(ix + 1, iy + 1, iz + 1);
+    const x00 = a + (b - a) * u, x10 = c + (d - c) * u, x01 = e + (f - e) * u, x11 = g + (k - g) * u;
+    const y0 = x00 + (x10 - x00) * v, y1 = x01 + (x11 - x01) * v;
+    return (y0 + (y1 - y0) * w) * NOISE3_GAIN;
+  };
+}
+const NOISE3_GAIN = 2.5;     // 1 / rms of the raw interpolated lattice (measured: tools/turbulence-test.mjs)

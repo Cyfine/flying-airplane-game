@@ -316,6 +316,7 @@ class Game {
     if (k === 'lang') { setLang(v); const b = this.hud.$('hLang'); b.textContent = v === 'zh' ? 'English' : '中文'; b.lang = v === 'zh' ? 'en' : 'zh-CN'; }
     if (k === 'structure') { this.plane.fm.structure.mode = v; if (v !== 'off' && this.state === 'playing') this.hud.cards.trigger('structure'); }
     if (k === 'fcsModel') this.plane.fm.fcs.setModel(v);
+    if (k === 'turbulence') this.world.air.turbulence = v ? 1 : 0;
     if (k === 'aeroelastic') { this.plane.fm.elastic.on = v; if (v && this.state === 'playing') this.hud.cards.trigger('aeroelastic'); }
     if (k === 'hud') {
       // The first time anyone opens the instruments is the reveal: animate it, explain it, unlock the X-29.
@@ -459,6 +460,10 @@ class Game {
     if (gnd > 1000 && t.agl < 600 && since > 8) c.trigger('densityAlt', { alt: Math.round(gnd / 10) * 10, pct: Math.round(100 * isa(gnd).rho / 1.225) });
     if (t.mach > (type.mcrit ?? 0.72)) c.trigger('transonic');
     if (!t.onGround && !t.inWater && t.agl < 5 && t.airspeed > 20) c.trigger('groundEffect');
+    if (fm.prop?.dir && !t.onGround && since > 6 && fm.controls.throttle > 0.85 && t.airspeed < 1.5 * sp.vs) c.trigger('propeller');
+    if (t.gust > 1.3 && !t.onGround) c.trigger('turbulence');
+    if (t.authority < 0.7) c.trigger('hinge');
+    if (!t.onGround && fm.unsteady && fm.surfaces.some((s) => s.isWing && Math.abs(s.alpha) > s.stall + 0.04 && s.sep < 0.4)) c.trigger('dynStall');
     if (fm.engine.kind === 'jet' && fm.controls.throttle - fm.spool > 0.35) c.trigger('spool');
     if (since > 45 && Math.abs(t.ps) > 4) c.trigger('ps');
     if (this.warnings.departure) c.trigger('departure');

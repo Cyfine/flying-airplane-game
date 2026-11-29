@@ -25,8 +25,8 @@ export default {
   parts,
   mac: 1.45,
   surfaces: [
-    { name: 'wingL', part: 'wingL', pos: [-2.1, 0.75, -0.42], normal: [0.04, 1, 0], area: 10.7, aspect: 4.7, cla: 4.3, incidence: 0.035, stall: 0.27, cd0: 0.022, chord: 1.45, mix: { roll: 0.09 } },
-    { name: 'wingR', part: 'wingR', pos: [2.1, 0.75, -0.42], normal: [-0.04, 1, 0], area: 10.7, aspect: 4.7, cla: 4.3, incidence: 0.035, stall: 0.27, cd0: 0.022, chord: 1.45, mix: { roll: -0.09 } },
+    { name: 'wingL', part: 'wingL', pos: [-2.1, 0.75, -0.42], normal: [0.04, 1, 0], area: 10.7, aspect: 4.7, oswald: 0.65, cla: 4.3, incidence: 0.035, stall: 0.27, cd0: 0.022, chord: 1.45, mix: { roll: 0.09 } },
+    { name: 'wingR', part: 'wingR', pos: [2.1, 0.75, -0.42], normal: [-0.04, 1, 0], area: 10.7, aspect: 4.7, oswald: 0.65, cla: 4.3, incidence: 0.035, stall: 0.27, cd0: 0.022, chord: 1.45, mix: { roll: -0.09 } },
     { name: 'hstab', part: 'hstab', pos: [0, 0.35, 3.85], normal: [0, 1, 0], area: 2.4, aspect: 3.5, cla: 3.6, incidence: 0, stall: 0.34, cd0: 0.012, downwash: true, mix: { pitch: -0.24 } },
     { name: 'vstab', part: 'vstab', pos: [0, 0.75, 4.0], normal: [1, 0, 0], area: 0.9, aspect: 1.6, cla: 2.8, incidence: 0, stall: 0.38, cd0: 0.012, mix: { yaw: -0.42 } },
   ],
@@ -44,10 +44,11 @@ export default {
     { part: 'hstab', kind: 'hard', pos: [-1.3, 0.35, 3.9] },
     { part: 'hstab', kind: 'hard', pos: [1.3, 0.35, 3.9] },
   ],
-  engine: { kind: 'prop', maxThrust: 3900, vZeroThrust: 78, idleRpm: 500, maxRpm: 1250, burnFull: 0.7, burnIdle: 0.08, rotary: 20, torque: 450 },
+  engine: { kind: 'prop', propD: 2.6, power: 97000, idleRpm: 500, maxRpm: 1250, burnFull: 0.7, burnIdle: 0.08, rotary: 20 },   // Clerget 9B, 130 hp
   bodyDrag: { forward: 0.5, side: 2.0, vertical: 2.6 },
   trimSpeed: 38,
   maxG: 5.5,
+  manual: { vFull: 40 },
   vne: 72,
   aeroelastic: { fh: 5, vdRatio: 2.1 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
   assist: false,

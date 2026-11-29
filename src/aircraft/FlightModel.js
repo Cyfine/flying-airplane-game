@@ -3,7 +3,7 @@ import { PHYSICS } from '../config.js';
 import { isa, RHO0 } from './atmosphere.js';
 import { Structure } from './Structure.js';
 import { Aeroelastic } from './Aeroelastic.js';
-import { liftCoefficient } from './lift.js';
+import { liftCoefficient, liftUnsteady, separation } from './lift.js';
 import { FlightControl } from './FlightControl.js';
 import { analyzeShortPeriod } from './Stability.js';
 
@@ -60,8 +60,13 @@ export class FlightModel {
       airspeed: 0, groundspeed: 0, aoa: 0, slip: 0, g: 1, stall: false, agl: 0, vs: 0, airmass: 0,
       onGround: false, rpm: 0, thrust: 0, drag: 0, ps: 0, gearLoad: 0, inWater: false, afterburner: false,
       mach: 0, rho: RHO0, pitch: 0, bank: 0, gamma: 0, p: 0, q: 0, r: 0, downwash: 0,
+      authority: 1, gust: 0, propwash: 0, torque: 0,
     };
     this.stability = null;
+    this.tab = 0;             // elevator trim tab position (manual controls)
+    this.unsteady = true;     // dynamic stall: the separation on each surface is a state that lags (off = the static curve)
+    this.gusty = true;        // sample the world's turbulence field at every surface
+    this._h = 1 / 240;
     this._force = new Vector3();
     this._torque = new Vector3();
     this._aeroForce = new Vector3();
@@ -87,12 +92,14 @@ export class FlightModel {
         ...s, mix: s.mix ?? {}, pos: new Vector3(...s.pos), pos0: new Vector3(...s.pos), normal,
         chordEff: s.chord ?? Math.sqrt(s.area / s.aspect),
         span: new Vector3().crossVectors(normal, FWD).normalize(), force: new Vector3(), alpha: 0, stalled: false, cl: 0,
+        sep: 0, aPrev: -1, gust: new Vector3(), wash: 0, washK: 0, washX: 0, washY: 0,
         isWing: s.name.startsWith('wing'),
       };
     });
     this.probes = type.probes.map((p) => ({ ...p, pos: new Vector3(...p.pos), contact: false, wet: false, compression: 0 }));
     this.engine = type.engine;
     this.bodyDrag = type.bodyDrag;
+    this.configurePropeller();
     this.cgShift = 0;
     this._initialised = false;
     this.cg.set(0, 0, 0);
@@ -103,6 +110,7 @@ export class FlightModel {
     this.elastic.configure();
     this.fcs.configure(type);
     this.trim = this.solveTrim(type.trimSpeed);
+    this.rigPropeller();
   }
 
   /** Move the CG fore/aft (m, + = aft) — the stability lab's slider. */
@@ -133,7 +141,7 @@ export class FlightModel {
     const S = wings.reduce((a, s) => a + s.area, 0);
     const alphaLim = this.type.fbw?.alphaMax ?? Infinity;
     const clmax = wings.reduce((a, s) => a + s.cla * Math.min(s.stall, alphaLim + s.incidence) * s.area, 0) / S;
-    const k = wings.reduce((a, s) => a + s.area / (Math.PI * 0.8 * s.aspect), 0) / S;
+    const k = wings.reduce((a, s) => a + s.area / (Math.PI * (s.oswald ?? 0.8) * s.aspect), 0) / S;
     const cd0 = this.surfaces.reduce((a, s) => a + s.cd0 * s.area, 0) / S + this.bodyDrag.forward / S;
     const ar = wings.reduce((a, s) => a + s.aspect * s.area, 0) / S;
     this.perf = { S, clmax, k, cd0, ar, span: this.type.wig?.span ?? Math.sqrt(ar * S) };
@@ -213,7 +221,9 @@ export class FlightModel {
     this.angVel.set(q, 0, 0).applyQuaternion(this.quat);
     this.trim = trim;
     this.telemetry.agl = 1e4;
+    this._canon = true;                 // the airframe on its own: steady flow, no slipstream
     this.aeroBody(act, _a, _b, true);
+    this._canon = false;
     const out = { lift: _a.clone().applyQuaternion(this.quat).y, moment: _b.x };
     this.quat.copy(sQuat); this.vel.copy(sVel); this.angVel.copy(sW); this.trim = sTrim; this.telemetry.agl = sAgl;
     return out;
@@ -289,6 +299,7 @@ export class FlightModel {
     this.vel.copy(FWD).applyQuaternion(_qs.setFromAxisAngle(UP, heading)).multiplyScalar(speed);
     this.angVel.set(0, 0, 0);
     for (const k of AXES) { this.controls[k] = 0; this.cmd[k] = 0; this.act[k] = 0; }
+    this.tab = 0;
     this.controls.throttle = throttle;
     this.fuel = 100;
     this.spool = throttle;
@@ -298,6 +309,8 @@ export class FlightModel {
     this.structure.reset();
     this.elastic.reset();
     this.chute.state = 'stowed'; this.chute.inflate = 0; this.chute.load = 0;
+    for (const s of this.surfaces) { s.sep = 0; s.aPrev = -1; s.gust.set(0, 0, 0); }
+    if (this.prop) { this.prop.w = 0; this.prop.swirl = 0; this.prop.Q = 0; }
     for (const pr of this.probes) { pr.contact = false; pr.wet = false; pr.compression = 0; }
     this.updateTelemetry();
   }
@@ -344,7 +357,9 @@ export class FlightModel {
     this.pos.copy(o.pos); this.vel.copy(o.vel); this.quat.copy(o.quat); this.angVel.copy(o.angVel);
     for (const k of AXES) { this.controls[k] = o.controls[k]; this.cmd[k] = o.cmd[k]; this.act[k] = o.act[k]; }
     this.controls.throttle = o.controls.throttle;
-    this.fuel = o.fuel; this.rpm = o.rpm; this.spool = o.spool; this.trim = o.trim;
+    this.fuel = o.fuel; this.rpm = o.rpm; this.spool = o.spool; this.trim = o.trim; this.tab = o.tab;
+    this.surfaces.forEach((s, i) => { s.sep = o.surfaces[i].sep; s.aPrev = o.surfaces[i].aPrev; });
+    if (this.prop && o.prop) { this.prop.w = o.prop.w; this.prop.swirl = o.prop.swirl; this.prop.Q = o.prop.Q; }
     this.state = 'flying';
     this.fcs.reset();
     this.structure.reset();
@@ -366,12 +381,21 @@ export class FlightModel {
   step(dt) {
     if (this.state === 'crashed') return;
     if (this.world.windAt) this.world.windAt(this.pos.x, this.pos.y, this.pos.z, _wind); else _wind.set(0, 0, 0);
+    this.sampleGusts();
     this.updatePilotInput(dt);
     this.fcs.update(dt);                       // writes this.cmd
     const h = dt / PHYSICS.substeps;
     const rate = (this.type.actuatorRate ?? 4) * this.fcs.design.plant.rate;  // full travel per second (normalized)
+    this._h = h;
+    const lim = this.authority();
+    // what the pilot holds for seconds on end gets trimmed out (the elevator tab follows, slowly):
+    // the force limit is on how far the stick can be moved away from that
+    this.tab += (this.act.pitch - this.tab) * Math.min(1, dt / 2.5);
     for (let s = 0; s < PHYSICS.substeps; s++) {
-      for (const k of AXES) this.act[k] = approach(this.act[k], this.cmd[k], rate, h);
+      for (const k of AXES) {
+        const c0 = k === 'pitch' ? this.tab : 0;
+        this.act[k] = approach(this.act[k], lim < 1 ? clamp(this.cmd[k], c0 - lim, c0 + lim) : this.cmd[k], rate, h);
+      }
       this._force.set(0, -PHYSICS.gravity * this.mass, 0);
       this._torque.set(0, 0, 0);
       this.applyAerodynamics();
@@ -421,6 +445,117 @@ export class FlightModel {
     c.throttle = inp.throttleSet != null ? approach(c.throttle, inp.throttleSet, 1.6, dt) : clamp(c.throttle + inp.throttleDelta * 0.6 * dt, 0, 1);
   }
 
+  /**
+   * Which surfaces sit in the propeller's slipstream, and how much of each: the overlap of the
+   * part's box with the stream tube along the surface's span. washK is how far the slipstream has
+   * developed there (w at the disc → 2w far behind: 1 + d/√(d² + R²)).
+   */
+  configurePropeller() {
+    const e = this.engine;
+    this.prop = null;
+    for (const s of this.surfaces) s.wash = 0;
+    if (e.kind !== 'prop' || !e.propD || !this.parts.engine) return;
+    const ep = this.parts.engine, R = e.propD / 2;
+    const at = new Vector3(ep.center.x, ep.center.y, ep.center.z - ep.half.z);
+    // dir: +1 turns clockwise seen from the seat, 0 = a counter-rotating pair. fx scales the torque-born
+    // effects: the toy types have about three times a real light aircraft's power, and get a real one's share.
+    this.prop = { pos: at, R, A: Math.PI * R * R * (e.props ?? 1), dir: (e.propDir ?? 1) * (e.propFx ?? 1), washFx: Math.sqrt(e.propFx ?? 1), w: 0, Q: 0, swirl: 0 };   // (slipstream speed goes as √thrust)
+    if (e.pusher) return;                                                   // nothing of the airframe behind the discs
+    for (const s of this.surfaces) {
+      const p = this.parts[s.part], d = s.pos0.z - at.z;
+      if (d < 0.2) continue;                                                // level with the disc or ahead of it
+      const vertical = Math.abs(s.normal.x) > 0.7;
+      const c = vertical ? p.center.y - at.y : p.center.x - at.x, hw = vertical ? p.half.y : p.half.x;
+      const off = vertical ? p.center.x - at.x : p.center.y - at.y;         // the surface's plane, off the axis
+      const r = Math.sqrt(Math.max(0, R * R - off * off)) * 0.9;            // the tube contracts a little
+      const lo = Math.max(c - hw, -r), hi = Math.min(c + hw, r);
+      if (hi <= lo) continue;
+      s.wash = (hi - lo) / (2 * hw);
+      s.washK = 1 + d / Math.hypot(d, R);
+      // the spiralling slipstream meets the fin from one side (clockwise from the seat: the top of the
+      // stream goes right). Horizontal surfaces are left out: what a wing takes back from the swirl is
+      // bounded by the swirl itself, and a strip model has no way to respect that bound.
+      if (vertical) { const my = (lo + hi) / 2, m = Math.hypot(off, my) || 1; s.washX = my / m; s.washY = -off / m; } else { s.washX = 0; s.washY = 0; }
+    }
+  }
+
+  /**
+   * Propeller thrust at a throttle setting, airspeed and air density.
+   * With a rated shaft power (engine.power) the propeller is an actuator disc: 85 % of the power
+   * reaches the air, 0.85·P = T·(V + w) with w the induced velocity for that thrust — so thrust
+   * falls roughly as 1/V at speed and is finite standing still. Power itself falls with altitude
+   * faster than the air thins (unsupercharged piston engine, Gagg & Farrar: 1.132σ − 0.132).
+   * Types without a rated power keep the older straight-line thrust lapse.
+   */
+  propThrust(thr, V, rho) {
+    const e = this.engine, sigma = rho / RHO0;
+    V = Math.max(0, V);
+    if (!e.power || !this.prop) return thr * e.maxThrust * sigma * Math.max(0, 1 - V / e.vZeroThrust);
+    const P = 0.85 * thr * e.power * Math.max(0, 1.132 * sigma - 0.132), k = 2 / (rho * this.prop.A);
+    if (P <= 0) return 0;
+    let T = P ** (2 / 3) / k ** (1 / 3);                                   // static: T^(3/2)·√(k/4)… start there
+    for (let i = 0; i < 8; i++) T = P / (V + 0.5 * (-V + Math.sqrt(V * V + k * T)));
+    return T;
+  }
+
+  /**
+   * Rigging. A propeller aeroplane is built crooked on purpose — fin offset, a little aileron tab —
+   * so that it flies straight at cruise power and cruise speed. Those are fixed surfaces: their
+   * moments go with dynamic pressure, the propeller's with power. So it pulls left at full power
+   * and low speed (take-off, climb) and right in a fast glide with the engine at idle.
+   */
+  rigPropeller() {
+    const P = this.prop;
+    this.rig = null;
+    if (!P || !P.dir) return;
+    const e = this.engine, V = this.type.trimSpeed, thr = 0.65, alpha = clamp(this.trimInfo?.alpha ?? 0, -0.1, 0.25);
+    const T = this.propThrust(thr, V, RHO0), Om = (e.idleRpm + thr * (e.maxRpm - e.idleRpm)) * Math.PI / 30;
+    const w = 0.5 * (-V + Math.sqrt(V * V + 2 * T / (RHO0 * P.A))), Q = T * (V + w) / 0.85 / Om;
+    const pFactor = P.dir * T * clamp(3 * V * Math.sin(alpha) / Om, -0.5 * P.R, 0.5 * P.R);
+    // the swirl on the fin: the same airframe with and without the slipstream
+    const sQuat = this.quat.clone(), sVel = this.vel.clone(), sW = this.angVel.clone(), sAgl = this.telemetry.agl, zero = { pitch: 0, roll: 0, yaw: 0 };
+    this.quat.setFromAxisAngle(RIGHT, alpha); this.vel.set(0, 0, -V); this.angVel.set(0, 0, 0); this.telemetry.agl = 1e4;
+    P.w = w; P.swirl = P.dir * 0.5 * Q / (RHO0 * (V + w + 0.5) * (2 / 3) * Math.PI * P.R ** 3);
+    this.aeroBody(zero, null, _a, true);
+    P.w = 0; P.swirl = 0;
+    this.aeroBody(zero, null, _b, true);
+    this.quat.copy(sQuat); this.vel.copy(sVel); this.angVel.copy(sW); this.telemetry.agl = sAgl;
+    this.rig = { roll: P.dir * Q, yaw: pFactor + (_a.y - _b.y), q: 0.5 * RHO0 * V * V };
+  }
+
+  /**
+   * Turbulence: the gust at the CG joins the wind; each surface keeps how its own gust differs,
+   * so a gust that is stronger under one wing rolls the aeroplane and one that reaches the tail
+   * late pitches it — no extra derivatives needed.
+   */
+  sampleGusts() {
+    this._gusts = false;
+    if (!this.gusty || !this.world.gustField) { this.telemetry.gust = 0; return; }
+    this.telemetry.gust = this.world.gustField();          // (set up for the point windAt() was just asked about)
+    if (!(this.telemetry.gust > 0.02)) return;
+    this.world.gustAt(this.pos.x, this.pos.y, this.pos.z, _gv);
+    _wind.add(_gv);
+    for (const s of this.surfaces) {
+      _n.subVectors(s.pos0, this.cg).applyQuaternion(this.quat).add(this.pos);
+      this.world.gustAt(_n.x, _n.y, _n.z, s.gust);
+      s.gust.sub(_gv);
+    }
+    this._gusts = true;
+  }
+
+  /**
+   * Hinge moments. On an aircraft with cables and no boost (type.manual) the pilot's arms set
+   * the limit: the force for a given deflection grows with dynamic pressure, so beyond the speed
+   * where full travel takes all their strength the available deflection falls as 1/q. Trim is a
+   * tab, not muscle: the limit is on the stick's travel away from the trimmed position.
+   */
+  authority() {
+    const m = this.type.manual;
+    if (!m) return (this.telemetry.authority = 1);
+    const q = 0.5 * this.telemetry.rho * this.telemetry.airspeed ** 2;
+    return (this.telemetry.authority = Math.min(1, (0.5 * RHO0 * m.vFull * m.vFull) / Math.max(q, 1e-6)));
+  }
+
   /** Control deflection of a surface: actuator positions mixed per axis (+ pitch trim). */
   deflection(s) {
     let d = 0;
@@ -448,6 +583,9 @@ export class FlightModel {
     const wave = M > mcr ? Math.min(0.06, 20 * (M - mcr) ** 4) : 0;        // Lock's 4th-power drag rise
     const acShift = smooth(mcr, 1.15, M);                                 // AC: 25 % -> 50 % chord
     let wingCl = 0, wingArea = 0, downwash = 0;
+    const steady = this._canon || this._nominal || !this.unsteady;       // the static lift curve
+    const gusts = this._gusts && !this._calm && !this._nominal;
+    const wash = this.prop && !this._canon && this.prop.w > 0.05 ? this.prop : null;
 
     for (const s of this.surfaces) {
       s.force.set(0, 0, 0);
@@ -459,7 +597,16 @@ export class FlightModel {
       if (loss) _d.x *= 1 - 0.5 * loss;                 // the remaining stub lifts closer to the root
       _r.subVectors(_d, this.cg).applyQuaternion(this.quat);
       _vp.crossVectors(this.angVel, _r).add(this.vel).sub(wind);
+      if (gusts) _vp.sub(s.gust);                       // the gust here differs from the one at the CG
       const vb = _a.copy(_vp).applyQuaternion(_qInv);
+      if (wash && s.wash > 0 && vb.z < 0) {
+        // propeller slipstream over part of this surface: faster (the same dynamic pressure as the
+        // blown and unblown strips together) and turning with the propeller
+        const du = wash.w * s.washK * wash.washFx;
+        vb.z = -Math.sqrt((1 - s.wash) * vb.z * vb.z + s.wash * (du - vb.z) ** 2);
+        vb.x -= s.wash * wash.swirl * s.washX;
+        vb.y -= s.wash * wash.swirl * s.washY;
+      }
       vb.addScaledVector(s.span, -vb.dot(s.span));
       const ua = vb.dot(FWD), ub = vb.dot(s.normal);
       const v2 = ua * ua + ub * ub;
@@ -492,12 +639,25 @@ export class FlightModel {
       // structure carries — not a quasi-steady copy of it, which would push the fuselage before
       // the wing feels it and pump energy into the bending mode (body-freedom flutter, from nowhere)
       const elDcl = dEl !== 0 && s.el ? s.el.dCl : null;
-      const cl = elDcl !== null ? liftCoefficient(alpha - dEl, s.cla * pg, st) * ge + elDcl : liftCoefficient(alpha, s.cla * pg, st) * ge;
+      // Dynamic stall (Goman–Khrabrov): the separation follows its static value x₀(α − τ₂α̇) with a lag
+      // τ₁, both a few chord-passage times. Model evaluations (evalOnly) see the state, frozen.
+      let sep = separation(alpha, st);
+      if (!steady) {
+        if (!evalOnly) {
+          const tau = s.chordEff / Math.max(v, 4), a = Math.abs(alpha);
+          const lead = s.aPrev < 0 ? 0 : clamp(4.5 * tau * (a - s.aPrev) / this._h, -0.2, 0.2);
+          s.aPrev = a;
+          s.sep += (smooth(st, st + 0.12, a - lead) - s.sep) * Math.min(1, this._h / (3 * tau));
+        }
+        sep = s.sep;
+      }
+      const cl = steady
+        ? (elDcl !== null ? liftCoefficient(alpha - dEl, s.cla * pg, st) * ge + elDcl : liftCoefficient(alpha, s.cla * pg, st) * ge)
+        : (elDcl !== null ? liftUnsteady(alpha - dEl, s.cla * pg, st, sep) * ge + elDcl : liftUnsteady(alpha, s.cla * pg, st, sep) * ge);
       if (!evalOnly) { s.alpha = alpha; s.stalled = Math.abs(alpha) > st; s.cl = cl; }
       if (s.isWing) { wingCl += cl * s.area; wingArea += s.area; }
       const sa = Math.sin(alpha);
-      const sep = smooth(st, st + 0.12, Math.abs(alpha));
-      const cd = s.cd0 + wave + 0.08 * alpha * alpha + (cl * cl) / (Math.PI * 0.8 * s.aspect * ge) * geDrag + 1.15 * sa * sa * sep;
+      const cd = s.cd0 + wave + 0.08 * alpha * alpha + (cl * cl) / (Math.PI * (s.oswald ?? 0.8) * s.aspect * ge) * geDrag + 1.15 * sa * sa * sep;
       const q = 0.5 * rho * v2 * s.area * (1 - loss);
       if (!evalOnly && s.el && this.elastic.on) {
         const cls = (liftCoefficient(alpha + 0.01, s.cla * pg, st) - liftCoefficient(alpha - 0.01, s.cla * pg, st)) * 50 * ge;
@@ -558,7 +718,7 @@ export class FlightModel {
       let targetRpm = this.parts.engine?.attached ? Math.max(0, vFwd) * 16 : 0;
       if (this.engineRunning) {
         const sputter = health < 0.5 && Math.sin(this.time * 23) * Math.sin(this.time * 7.3) > 0.6 ? 0.2 : 1;
-        thrust = thr * e.maxThrust * sigma * Math.max(0, 1 - vFwd / e.vZeroThrust) * health * sputter;
+        thrust = this.propThrust(thr, vFwd, this.telemetry.rho) * health * sputter;
         targetRpm = Math.max(targetRpm, e.idleRpm + thr * (e.maxRpm - e.idleRpm) * health * sputter);
         this.fuel = Math.max(0, this.fuel - (e.burnIdle + thr * (e.burnFull - e.burnIdle)) * h);
       }
@@ -587,14 +747,40 @@ export class FlightModel {
     }
     this.telemetry.thrust = thrust;
     this._force.addScaledVector(fwd, thrust);
+    const P = this.prop;
+    if (P) {
+      // Actuator disc: T = 2ρA(V + w)w gives the induced velocity w at the disc (2w far behind it).
+      // The shaft torque is power / Ω, and the airframe gets the reaction; the same torque leaves
+      // in the slipstream as swirl (Q = ∫ρ(V + w)·v_θ·r dA with v_θ uniform).
+      const V = Math.max(0, vFwd), rho = this.telemetry.rho, Om = Math.max(12, this.rpm * Math.PI / 30);
+      P.w = thrust > 0 ? 0.5 * (-V + Math.sqrt(V * V + 2 * thrust / (rho * P.A))) : 0;
+      P.Q = thrust * (V + P.w) / 0.85 / Om;
+      P.swirl = P.dir * 0.5 * P.Q / (rho * (V + P.w + 0.5) * (2 / 3) * Math.PI * P.R ** 3);     // 0.5: the fuselage straightens half of it
+      this.telemetry.propwash = 2 * P.w * P.washFx;
+      this.telemetry.torque = P.dir * P.Q;
+      if (P.dir && thrust > 0) {
+        this._torque.addScaledVector(fwd, -P.dir * P.Q);            // clockwise from the seat: the airframe rolls left
+        // P-factor: with the disc at an angle to the airflow the down-going blade meets the air
+        // faster and at a higher angle, so the thrust moves off-centre by about 3·V⊥/Ω
+        // (the blade-speed asymmetry alone gives V⊥/Ω; the blade-angle change the rest)
+        const vb = _c.copy(this.vel).sub(_wind).applyQuaternion(_qInv.copy(this.quat).invert());
+        const k = 3 / Om, lim = 0.5 * P.R;
+        _d.set(-P.dir * thrust * clamp(vb.x * k, -lim, lim), P.dir * thrust * clamp(-vb.y * k, -lim, lim), 0).applyQuaternion(this.quat);
+        this._torque.add(_d);
+      }
+      if (this.rig) {
+        const kq = Math.min(3, 0.5 * rho * this.telemetry.airspeed ** 2 / this.rig.q);     // fixed tabs: moments go with q
+        this._torque.addScaledVector(fwd, this.rig.roll * kq);
+        this._torque.add(_d.set(0, -this.rig.yaw * kq, 0).applyQuaternion(this.quat));
+      }
+    }
     if (e.rotary && this.engineAlive) {
       // A rotary engine spins its whole 140 kg crankcase with the prop: angular momentum h along
       // the nose. Euler: I·ω̇ + ω×(Iω + h) = τ  →  extra torque −ω×h (gyroscopic precession):
-      // yaw right → nose drops, yaw left → nose rises. Plus the reaction torque Q = P/Ω.
+      // yaw right → nose drops, yaw left → nose rises. (The reaction torque comes with the propeller.)
       const Om = this.rpm * Math.PI / 30;
       _e.copy(FWD).applyQuaternion(this.quat).multiplyScalar(e.rotary * Om);
       this._torque.sub(_c.crossVectors(this.angVel, _e));
-      this._torque.addScaledVector(fwd, -(e.torque ?? 0) * thr);   // prop turns clockwise from the seat → airframe rolls left
     }
   }
 

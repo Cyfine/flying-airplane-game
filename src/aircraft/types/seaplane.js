@@ -52,10 +52,11 @@ export default {
     { part: 'vstab', kind: 'hard', pos: [0, 2.15, 4.6] },
   ],
   floatArea: 0.6,            // waterplane area per float probe, m² (sets the draft)
-  engine: { kind: 'prop', maxThrust: 9200, vZeroThrust: 140, idleRpm: 700, maxRpm: 2600, burnFull: 0.55, burnIdle: 0.06 },
+  engine: { kind: 'prop', propD: 2.2, propFx: 0.4, maxThrust: 9200, vZeroThrust: 140, idleRpm: 700, maxRpm: 2600, burnFull: 0.55, burnIdle: 0.06 },
   bodyDrag: { forward: 1.0, side: 3.2, vertical: 4.0 },
   trimSpeed: 46,
   maxG: 4,
+  manual: { vFull: 50 },
   vne: 85,   // never-exceed speed (m/s): flutter beyond
   aeroelastic: { fh: 4.5 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
   assist: true,

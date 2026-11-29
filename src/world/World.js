@@ -22,6 +22,8 @@ export class World {
   }
 
   windAt(x, y, z, out) { return this.air.windAt(x, y, z, out); }
+  gustField() { return this.air.gustField(); }
+  gustAt(x, y, z, out) { return this.air.gustAt(x, y, z, out); }
 
   /** How frozen the water is at (x, z): winter × latitude. Warm seas never freeze. */
   iceAt(x, z) { return this.seasons.uniforms.uIce.value * seaIce(x, z); }

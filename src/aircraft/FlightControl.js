@@ -271,6 +271,16 @@ export class FlightControl {
     this.groundMode = this.takeoffMode && this.law === 'NORMAL' && ground && t.airspeed > 20;
     if (this.law === 'DIRECT' || (ground && !this.groundMode) || t.airspeed < this.vMin) {
       cmd.pitch = st.pitch; cmd.roll = st.roll; cmd.yaw = st.yaw;
+      // On the ground and on the water NORMAL law still does two things a pilot would (and the
+      // propeller makes necessary): it keeps the aeroplane straight — full power pulls the nose left
+      // and nobody is on the rudder — and it will not let the nose dig in. In the slipstream the tail
+      // flies long before the wing does; a float-plane ploughing up to its hump, or a taildragger
+      // given full power, goes over on its nose unless the stick is held back.
+      if (this.law === 'NORMAL' && ground) {
+        cmd.yaw = clamp(st.yaw - 2.5 * t.r, -1, 1);
+        const floor = -0.15;                                                // 9° below the horizon
+        if (t.pitch < floor) cmd.pitch = clamp(st.pitch + 12 * (floor - t.pitch) - 1.5 * Math.min(0, t.q), -1, 1);
+      }
       this.gammaHold = this.phiHold = this.thetaHold = null;
       this.nzI = 0;
       this.active = false;

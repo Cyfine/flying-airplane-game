@@ -19,6 +19,9 @@ function world({ ground = -5000, water = -6000, wind = null } = {}) {
 const deg = (r) => (r * 180 / Math.PI);
 const att = (fm) => { const e = new Euler().setFromQuaternion(fm.quat, 'YXZ'); return { pitch: deg(e.x), bank: -deg(e.z), hdg: deg(e.y) }; };
 
+/** The pilot's one job in the glide and stall tests: wings level (a propeller aeroplane away from its rigging speed and power won't stay there by itself). */
+const wingsLevel = (f) => { f.input.roll = Math.max(-1, Math.min(1, -2 * f.telemetry.bank - 0.4 * f.telemetry.p)); };
+
 function sim(type, w, setup, seconds, input, sample) {
   const events = { crash: () => { if (verbose) console.log('   crash', fm.crashReason); } };
   const fm = new FlightModel(w, events, type);
@@ -53,11 +56,12 @@ for (const type of AIRCRAFT) {
   r.handsOff = `V ${minV.toFixed(0)}-${maxV.toFixed(0)} bank<${maxBank.toFixed(0)}° alt ${(handsOff.pos.y - 2000).toFixed(0)}m`;
   r.thrLevel = thrLevel.toFixed(2);
 
-  // 2) glide ratio: engine off, assist off, trimmed; measure the steady part
+  // 2) glide ratio: engine off, assist off, trimmed, wings held level; measure the steady part
   {
     let x0, y0;
     const fm = sim(type, world(), (f) => { f.reset(new Vector3(0, 3000, 0), 0, V, 0); f.assist = false; f.fuel = 0; }, 70, (f, t) => {
       if (t > 25 && x0 == null) { x0 = f.pos.z; y0 = f.pos.y; }
+      wingsLevel(f);
     });
     r.glide = (Math.abs(fm.pos.z - x0) / Math.max(0.1, y0 - fm.pos.y)).toFixed(1) + ':1';
     r.sink = (-fm.vel.y).toFixed(2) + 'm/s';
@@ -80,6 +84,7 @@ for (const type of AIRCRAFT) {
     let vStall = null;
     sim(type, world(), (f) => { f.reset(new Vector3(0, 2000, 0), 0, V, 0); f.assist = false; }, 40, (f, _t) => {
       f.input.throttleDelta = -1;
+      wingsLevel(f);
       const q = f.angVel.clone().applyQuaternion(f.quat.clone().invert()).x;
       const target = -0.5;                                       // hold ~level by pitching up as we slow
       f.input.pitch = Math.max(-1, Math.min(1, (target - f.vel.y) * 0.08 - q * 0.8 + 0.1));

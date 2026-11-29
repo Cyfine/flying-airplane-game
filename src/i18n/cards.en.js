@@ -128,6 +128,22 @@ export const CARDS_EN = {
     tag: 'Flight control', title: 'Pugachev\'s Cobra',
     body: 'The angle-of-attack limiter normally keeps you below the stall. <b>Override</b> it and haul back: within a second the nose pitches past 90°, the whole aircraft stands up against the wind like a plank, and the speed collapses; push forward and the nose falls back. Two things make it possible: <b>the tailplane still has a nose-down moment at high angle of attack</b> (otherwise it is a deep stall, with no way back), and the entry speed is not too high (otherwise the G breaks the structure first). The Su-27 first flew it in public at the Paris Air Show in 1989.',
   },
+  propeller: {
+    tag: 'Engine', title: 'Left-turning tendencies',
+    body: 'At high power and low speed a propeller aircraft wanders left by itself, for several reasons at once: <b>torque</b> — the engine twists the propeller clockwise, so the propeller twists the airframe the other way and it rolls left; <b>P-factor</b> — with the nose up, the down-going blade meets the air at a higher angle, the thrust moves off-centre to the right, and the nose yaws left; <b>spiralling slipstream</b> — the rotating slipstream strikes the fin from the left. Aircraft are built "crooked" on purpose (an offset fin, a fixed trim tab) so that all this cancels at cruise power and cruise speed only: on take-off and in the climb you need right rudder, and in a dive with the throttle closed it pulls right instead. The slipstream also blows on the tail: at low speed and high power the controls are livelier than the airspeed suggests. In NORMAL law the computer is holding the rudder for you; press <b>L</b> for DIRECT and feel it yourself.',
+  },
+  dynStall: {
+    tag: 'Aerodynamics', title: 'Dynamic stall',
+    body: 'When the angle of attack changes quickly the flow has no time to separate: the wing goes past its static stall angle still gaining lift, and then lets go <b>all at once</b>; on the way back down the flow has no time to re-attach, and the lift stays below the static curve — a <b>hysteresis loop</b>. That is why a snatched pull gives more G for a moment than the steady numbers say, and the structure may give up first. Here every surface carries a <b>separation</b> state that chases its static value over a few "chord-passage times" (c/V) — the <b>Goman–Khrabrov</b> model. Helicopter blades, wind-turbine blades and the Cobra all have to live with it.',
+  },
+  turbulence: {
+    tag: 'Weather', title: 'Turbulence',
+    body: 'Air is not smooth. The gusts here are a <b>frozen turbulence field</b> drifting with the wind, with the intensity and scales of the <b>Dryden</b> model: small, choppy eddies near the ground and long swells high up; stronger in the lee of ridges, in rotors and at the edges of thermals. Every surface takes the gust at its own position, so a gust that differs between the wings rolls you, and one that reaches the tail a moment later pitches you. An upward gust w adds about <b>Δn ≈ ρ·V·C_Lα·w / (2·W/S)</b> of load factor: the faster you fly, the rougher the ride, and the lighter the <b>wing loading</b>, the rougher too. Which is why you slow down below the <b>manoeuvring speed V_A</b> in rough air.',
+  },
+  hinge: {
+    tag: 'Controls', title: 'Hinge moments',
+    body: 'On an aircraft with no boost, your arms move the surfaces. The <b>hinge moment</b> the air puts on a control surface goes with dynamic pressure ½ρV²: double the speed, and the same deflection takes four times the force. Past a certain speed you cannot get full travel any more — the deflection available falls as 1/q, and the roll rate goes down instead of up. The Second World War Zero\'s ailerons became almost immovable at high speed, and its opponents escaped by diving to build speed. The cures came one after another: <b>trim tabs</b> and aerodynamic balance → <b>hydraulic boost</b> → fully powered, irreversible controls → <b>fly-by-wire</b>. A trim tab does not need muscle: whatever you hold for long, it slowly takes over.',
+  },
   rotor: {
     tag: 'Weather', title: 'Rotor',
     body: 'Directly under the first wave crest and below ridge height, the air rolls up into a drum: severe turbulence. In real flying this has torn aircraft apart. Climb above ridge height into the laminar part of the wave and it turns smooth.',

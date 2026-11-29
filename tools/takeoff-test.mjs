@@ -21,6 +21,12 @@ function run(id, onWater) {
     const V = fm.telemetry.airspeed;
     const rotate = byId(id).trimSpeed * 0.95;
     fm.input.pitch = V > rotate && fm.telemetry.agl < 20 ? 0.45 : 0;
+    // an aircraft that starts in DIRECT has nobody but the pilot to keep it straight: at full power a
+    // propeller pulls left (torque, P-factor, slipstream), so the test pilot holds wings level and heading
+    if (fm.fcs.law === 'DIRECT') {
+      fm.input.roll = Math.max(-1, Math.min(1, -2 * fm.telemetry.bank - 0.4 * fm.telemetry.p));
+      fm.input.yaw = Math.max(-1, Math.min(1, -2.5 * fm.telemetry.r));
+    }
     fm.step(dt); t += dt;
     if (t > 3.9 && settled == null) { const e = new Euler().setFromQuaternion(fm.quat, 'YXZ'); settled = `rest pitch ${(e.x * 57.3).toFixed(1)}° y ${fm.pos.y.toFixed(2)} onGround ${fm.telemetry.onGround} wet ${fm.telemetry.inWater}`; }
     if (liftoff == null && t > 4 && !fm.telemetry.onGround && !fm.telemetry.inWater && fm.telemetry.agl > 3) liftoff = { t: t - 4, v: V, dist: -fm.pos.z };

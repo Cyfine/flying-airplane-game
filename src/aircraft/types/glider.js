@@ -46,6 +46,7 @@ export default {
   bodyDrag: { forward: 0.07, side: 1.4, vertical: 2.0 },
   trimSpeed: 27,
   maxG: 5,
+  manual: { vFull: 45 },
   vne: 75,   // never-exceed speed (m/s): flutter beyond
   aeroelastic: { fh: 2.5 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
   assist: true,

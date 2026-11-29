@@ -46,6 +46,7 @@ export default {
   bodyDrag: { forward: 0.6, side: 12, vertical: 18, cp: 1.0 },
   trimSpeed: 62,
   maxG: 2.5,
+  manual: { vFull: 70 },     // unboosted cables on a 31 m wing: famously heavy
   vne: 100,
   aeroelastic: { fh: 1.6 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
   assist: true,

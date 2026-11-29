@@ -41,10 +41,11 @@ export default {
     { part: 'wingR', kind: 'hard', pos: [6.1, 1.85, 0.1] },
     { part: 'vstab', kind: 'hard', pos: [0, 0.1, 2.9] },
   ],
-  engine: { kind: 'prop', maxThrust: 820, vZeroThrust: 36, idleRpm: 120, maxRpm: 350, burnFull: 0.4, burnIdle: 0.05 },
+  engine: { kind: 'prop', propD: 2.44, props: 2, pusher: true, propDir: 0, power: 9000, idleRpm: 120, maxRpm: 350, burnFull: 0.4, burnIdle: 0.05 },   // 12 hp, two 8 ft pushers turning opposite ways
   bodyDrag: { forward: 0.75, side: 2.5, vertical: 4.0 },
   trimSpeed: 14,
   maxG: 2.5,
+  manual: { vFull: 16 },     // wing warping by hip cradle: not much leverage
   vne: 24,
   aeroelastic: { fh: 3 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
   assist: false,

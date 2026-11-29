@@ -1,4 +1,4 @@
-# the Flying airplane · 3.3
+# the Flying airplane · 3.4
 
 A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
 toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
@@ -10,6 +10,7 @@ npm install
 npm run build        # -> dist/  (static, no server logic)
 npm run serve        # http://localhost:8080
 npm run test:flight  # headless flight-model test bench (Node)
+npm run validate     # the simulation against published figures for the real aircraft
 ```
 
 Playable build: https://cyfine.github.io/flying-airplane-game/ (deployed from `main` by
@@ -45,7 +46,7 @@ Measured with `npm run test:flight`:
 |---|---|---|---|---|---|
 | **Aviator** | 7:1 | 108°/s | 318 km/h | 27 cm | stable taildragger |
 | **Sailplane** | **34:1** | 58°/s | — | 18 cm | AR 29, no engine; soar in thermals and ridge lift; adverse yaw |
-| **Extra** | 6:1 | **410°/s** | 437 km/h | **9 cm** | symmetric wing, T/W > 1, assist off by default |
+| **Extra** | 6:1 | **375°/s** | 369 km/h | **11 cm** | symmetric wing, 315 hp on 760 kg (the Extra 330SC's numbers), assist off by default |
 | **Delta** | 4.5:1 | 102°/s | **786 km/h** | 27 cm | tailless, elevons (pitch+roll mixing), slow-spooling turbofan, afterburner |
 | **Otter** | 7:1 | 81°/s | 268 km/h | 48 cm | floatplane: displacement hump → planing on the step → lift-off |
 | **X-29** | — | 178°/s (FBW) | — | **−78 cm (−35 % MAC)** | forward-swept wing, all-moving canards; open-loop T₂ ≈ 0.3 s — flyable only with the computer |
@@ -61,6 +62,43 @@ Measured with `npm run test:flight`:
   the air, so airspeed ≠ groundspeed and crosswinds are real.
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
+
+## 3.4 — four missing effects, and a check against the real aircraft
+
+**What was missing from the equations** (each can be provoked on its own with `npm run test:phenomena`):
+
+| | what it is | what you see |
+|---|---|---|
+| Propeller | actuator disc: `T = 2ρA(V + w)w` gives the slipstream; shaft torque `Q = P/Ω` reacts on the airframe; P-factor moves the thrust off-centre by about `3·V⊥/Ω`; the swirl meets the fin from one side. The airframe is *rigged* (fixed tabs, moments ∝ q) to cancel all that at cruise power and speed only | pulls left at full power and low speed, right in a fast glide at idle; the tail is livelier at low speed with power on (full elevator on the trainer at 80 km/h: 2.5 → 7.8 kN·m) |
+| Dynamic stall | Goman–Khrabrov: the separation on every surface is a state, `τ₁ẋ + x = x₀(α − τ₂α̇)`, with τ a few chord-passage times. The static curve is untouched | a snatched pull keeps its lift past the static stall (C_Lmax 1.31 → 1.8 at 30°/s) and loses it late on the way back: more G for a moment than the steady numbers say |
+| Turbulence | a frozen field drifting with the wind, built from four octaves of 3D noise weighted by the Dryden spectrum; intensity and scale lengths from MIL-F-8785C (σ_w = 0.1·W₂₀, L_w = h), plus slopes, rotors and thermals. Every surface samples it at its own position | bumps; a gust that differs between the wings rolls you, one that reaches the tail late pitches you. Settings → Turbulence |
+| Hinge moments | on types with cables (`manual: { vFull }`) the deflection the pilot can hold falls as 1/q beyond `vFull`; what is held for long is taken over by the trim tab | roll rate peaks and then falls with speed (Camel: 99°/s at 156 km/h, 81°/s at 259); `STIFF 62%` on the annunciator |
+
+NORMAL law absorbs all four (its numbers in `npm run test:fbw` barely move); on the ground and on the
+water it now also holds the rudder against the propeller and keeps the nose from digging in, which
+is what the stick-back, right-rudder take-off of a real propeller aircraft amounts to. Fly DIRECT
+to feel them.
+
+**Does it match the real aircraft?** `npm run validate` flies every type that stands for a real
+aircraft and compares what it measures with published figures (`src/aircraft/reference.js`, each
+with its sources): mass, wing area, span, stall and top speed, climb, ceiling, roll rate, engine
+power or thrust, static margin. Top speed is where the specific excess power reaches zero, climb its
+maximum, the ceiling where that maximum falls to 0.5 m/s.
+
+```
+44 of 45 within tolerance, 1 understood and left alone (~)
+```
+
+Getting there changed three aircraft: the Extra had about 2.4 times its real power (now 315 hp
+through a 2 m actuator disc, and the drag to reach 369 km/h on it); the Camel and the Wright Flyer
+got their real power (130 hp and 12 hp) with an unsupercharged engine's altitude lapse, and the
+Camel a biplane's span efficiency. Propeller thrust for these is `0.85·P = T·(V + w)` instead of a
+straight line. The one figure left alone is the Albatross's 29 km/h: a sprint, and the model's pilot
+only has the power a person can keep up for minutes.
+
+What the comparison does **not** cover: anything supersonic (the aerodynamics stop at the transonic
+drag rise), and the two toy types (Aviator, Otter), which keep about three times a real light
+aircraft's thrust on purpose — their propeller effects are scaled back to a real one's share.
 
 ## 3.3 — two languages (`src/i18n/`)
 

@@ -17,6 +17,7 @@ export const DEFAULTS = Object.freeze({
   lang: 'en',             // en | zh — interface language (i18n/index.js); English unless the player picks Chinese
   structure: 'fatigue',   // off | real | fatigue — over-G yields/breaks parts, V_NE flutter, fatigue. On by default: breaking it is half the fun
   aeroelastic: true,      // wings bend and twist: divergence, aileron reversal, flutter, ASE
+  turbulence: true,       // gusts: a turbulence field every surface samples (world/AirMass.js)
   fcsModel: 'indi',       // oracle | nominal | adaptive | indi — what the flight computer believes
   fcsPreset: 'default',   // flight-control design in use: a preset id, or 'custom'
   fcsCustom: '',          // the player's own design, as a share code (aircraft/fcsDesigns.js)

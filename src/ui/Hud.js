@@ -345,6 +345,9 @@ export class Hud {
       if (fcs.protect.alpha) a.push(['amb', 'α-LIM']);
       if (fcs.protect.g) a.push(['amb', 'G-LIM']);
       if (fcs.protect.bank) a.push(['amb', 'BANK']);
+      const tl = fm.telemetry;
+      if (tl.authority < 0.75) a.push(['amb', `STIFF ${Math.round(tl.authority * 100)}%`]);     // hinge moments: not all the travel is available
+      if (tl.gust > 1.5) a.push(['amb', 'TURB']);
       const cs = fm.chute.state;
       if (cs === 'deployed') a.push(['amb', 'CHUTE']); else if (cs === 'torn') a.push(['red', 'CHUTE ✕']);
       if (!engineless && (!fm.engineRunning || (fm.parts.engine && !fm.parts.engine.attached))) a.push(['red', 'ENG OUT']);
@@ -379,7 +382,7 @@ export class Hud {
         v2 = `${Math.round(act * 100)}%${t.afterburner ? ' AB' : ''}`;
       } else if (e.kind === 'prop') {
         act = fm.rpm / e.maxRpm; cmd = fm.engineRunning ? (e.idleRpm + thr * (e.maxRpm - e.idleRpm)) / e.maxRpm : 0;
-        maxT = e.maxThrust; l1 = '油门 throttle'; l2 = 'RPM 转速'; v2 = `${Math.round(fm.rpm)}`;
+        maxT = e.maxThrust ?? fm.propThrust(1, 0, 1.225); l1 = '油门 throttle'; l2 = 'RPM 转速'; v2 = `${Math.round(fm.rpm)}`;
       } else {
         const P = t.thrust * Math.max(1, t.airspeed);
         act = P / e.power; cmd = thr * e.eta; maxT = e.staticThrust; l1 = '踏板 effort'; l2 = '功率 power'; v2 = `${Math.round(P)} W`;
@@ -396,6 +399,7 @@ export class Hud {
       $('eFuelV').textContent = `${Math.round(fm.fuel)}%`;
       if (!crashed && fm.engineRunning && cmd - act > 0.08) note = '↑ 转速在追 · spooling up';
       else if (!crashed && fm.engineRunning && act - cmd > 0.08) note = '↓ 转速在降 · spooling down';
+      else if (!crashed && fm.prop && t.propwash > 1) note = Tf`滑流 slipstream +${Math.round(t.propwash)} m/s · 扭矩 torque ${Math.round(Math.abs(t.torque))} N·m`;
     }
     $('eNote').textContent = T(note);
   }

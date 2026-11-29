@@ -2,13 +2,13 @@ import { materials, box, taper, wheel, cone, propeller, pilot, scaffold, hinge }
 
 /**
  * Aerobatic monoplane: symmetric airfoil (zero incidence — flies inverted as well as upright),
- * huge ailerons (~400°/s roll), thrust-to-weight > 1 (it can hang on the prop), and a
+ * huge ailerons (~400°/s roll), 315 hp on 760 kg (static thrust close to its weight), and a
  * deliberately small static margin (~7 % MAC): responsive, twitchy, and the stall
  * breaks sharply into a spin. Assist starts OFF.
  */
 const parts = {
-  fuselage: { mass: 380, center: [0, 0.2, 0.9], half: [0.6, 0.7, 2.4], health: 150 },
-  engine:   { mass: 200, center: [0, 0.15, -1.9], half: [0.6, 0.6, 0.5], health: 100 },
+  fuselage: { mass: 392, center: [0, 0.2, 0.9], half: [0.6, 0.7, 2.4], health: 150 },
+  engine:   { mass: 228, center: [0, 0.15, -1.9], half: [0.6, 0.6, 0.5], health: 100 },
   wingL:    { mass: 45, center: [-2.1, -0.2, 0.0], half: [1.7, 0.1, 0.75], health: 110 },
   wingR:    { mass: 45, center: [2.1, -0.2, 0.0], half: [1.7, 0.1, 0.75], health: 110 },
   hstab:    { mass: 18, center: [0, 0.35, 3.3], half: [1.4, 0.05, 0.45], health: 70 },
@@ -20,14 +20,14 @@ const parts = {
 export default {
   id: 'aerobatic',
   name: 'Extra',
-  tagline: 'Symmetric wing, 400°/s roll, more thrust than weight. Barely stable — by design.',
+  tagline: 'Symmetric wing, 400°/s roll, 315 hp on 760 kg. Barely stable — by design.',
   stats: { speed: 4, agility: 5, stability: 1, glide: 2 },
   parts,
   mac: 1.5,
   surfaces: [
-    { name: 'wingL', part: 'wingL', pos: [-1.9, -0.2, -0.38], normal: [0, 1, 0], area: 5.0, aspect: 5.5, cla: 4.6, incidence: 0, stall: 0.3, cd0: 0.012, mix: { roll: 0.17 } },
-    { name: 'wingR', part: 'wingR', pos: [1.9, -0.2, -0.38], normal: [0, 1, 0], area: 5.0, aspect: 5.5, cla: 4.6, incidence: 0, stall: 0.3, cd0: 0.012, mix: { roll: -0.17 } },
-    { name: 'hstab', part: 'hstab', pos: [0, 0.35, 3.2], normal: [0, 1, 0], area: 3.6, aspect: 3.8, cla: 3.8, incidence: 0, stall: 0.35, cd0: 0.01, downwash: true, mix: { pitch: -0.3 } },
+    { name: 'wingL', part: 'wingL', pos: [-1.9, -0.2, -0.38], normal: [0, 1, 0], area: 5.0, aspect: 5.5, cla: 4.6, incidence: 0, stall: 0.3, cd0: 0.009, mix: { roll: 0.15 } },
+    { name: 'wingR', part: 'wingR', pos: [1.9, -0.2, -0.38], normal: [0, 1, 0], area: 5.0, aspect: 5.5, cla: 4.6, incidence: 0, stall: 0.3, cd0: 0.009, mix: { roll: -0.15 } },
+    { name: 'hstab', part: 'hstab', pos: [0, 0.35, 3.2], normal: [0, 1, 0], area: 3.6, aspect: 3.8, cla: 3.8, incidence: 0, stall: 0.35, cd0: 0.008, downwash: true, mix: { pitch: -0.3 } },
     { name: 'vstab', part: 'vstab', pos: [0, 0.95, 3.4], normal: [1, 0, 0], area: 1.5, aspect: 1.8, cla: 3.0, incidence: 0, stall: 0.4, cd0: 0.01, mix: { yaw: -0.42 } },
   ],
   probes: [
@@ -44,10 +44,11 @@ export default {
     { part: 'hstab', kind: 'hard', pos: [1.4, 0.35, 3.3] },
     { part: 'vstab', kind: 'hard', pos: [0, 1.6, 3.6] },
   ],
-  engine: { kind: 'prop', maxThrust: 13500, vZeroThrust: 135, idleRpm: 800, maxRpm: 2700, burnFull: 0.8, burnIdle: 0.08 },
-  bodyDrag: { forward: 0.36, side: 1.8, vertical: 2.4 },
+  engine: { kind: 'prop', propD: 2.0, power: 235000, idleRpm: 800, maxRpm: 2700, burnFull: 0.8, burnIdle: 0.08 },   // 315 hp through a 2 m propeller
+  bodyDrag: { forward: 0.15, side: 1.8, vertical: 2.4 },
   trimSpeed: 60,
   maxG: 8,
+  manual: { vFull: 80 },     // cables and spades: full travel up to about V_A, heavier beyond
   vne: 113,   // never-exceed speed (m/s): flutter beyond
   aeroelastic: { fh: 7 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
   assist: false,

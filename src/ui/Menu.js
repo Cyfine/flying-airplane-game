@@ -36,7 +36,8 @@ const TEMPLATE = /* html */ `
         <div class="grp"><h3>操作</h3>
           <div class="set"><label for="sInv">反转俯仰<small>打开后 W 抬头、S 低头</small></label><input type="checkbox" class="sw" id="sInv" data-key="invertPitch"></div>
           <div class="set"><label>结构损伤<small>过载会弯、会断；太快会颤振。嫌太脆就关掉</small></label><div class="seg" data-key="structure"><button data-v="off">关</button><button data-v="real">真实</button><button data-v="fatigue">+疲劳</button></div></div>
-          <div class="set"><label for="sAel">气动弹性<small>机翼会弯会扭：反效、发散、真颤振。可以关</small></label><input type="checkbox" class="sw" id="sAel" data-key="aeroelastic"></div></div>
+          <div class="set"><label for="sAel">气动弹性<small>机翼会弯会扭：反效、发散、真颤振。可以关</small></label><input type="checkbox" class="sw" id="sAel" data-key="aeroelastic"></div>
+          <div class="set"><label for="sTurb">湍流<small>阵风推着飞机晃；山后和热气流里更强。可以关</small></label><input type="checkbox" class="sw" id="sTurb" data-key="turbulence"></div></div>
         <div class="grp"><h3>界面</h3>
           <div class="set"><label>语言 Language</label><div class="seg" data-key="lang"><button data-v="en" lang="en">English</button><button data-v="zh" lang="zh-CN">中文</button></div></div>
           <div class="set"><label>仪表</label><div class="seg" data-key="hud"><button data-v="simple">简单</button><button data-v="pro">完整仪表</button></div></div>
