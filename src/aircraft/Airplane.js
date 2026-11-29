@@ -1,5 +1,6 @@
 import { Vector3, Quaternion, Group, Mesh, SphereGeometry, MeshStandardMaterial, DoubleSide, BufferGeometry, Float32BufferAttribute, LineSegments, LineBasicMaterial } from 'three';
 import { FlightModel } from './FlightModel.js';
+import { Tf } from '../i18n/index.js';
 
 const PART_ZH = { wingL: '左翼', wingR: '右翼', hstab: '平尾', vstab: '垂尾', canardL: '左鸭翼', canardR: '右鸭翼', elevonL: '左升降副翼', elevonR: '右升降副翼', wingInL: '左翼根', wingInR: '右翼根', wingOutL: '左翼外段', wingOutR: '右翼外段', strake: '边条' };
 const _v = new Vector3(), _w = new Vector3(), _o = new Vector3(), _q = new Quaternion();
@@ -47,7 +48,7 @@ export class Airplane {
       },
       touchdown: (probe, vn) => this.onTouchdown(probe, vn),
       treeHit: (tree, p, vel) => this.onTreeHit(tree, p, vel),
-      chute: (kind) => this.hud?.toast(kind === 'torn' ? `Chute torn off — too fast (${(this.fm.chute.load / 1000).toFixed(0)} kN) · 速度太大，伞被撕掉` : 'Recovered — chute jettisoned · 已改出，自动抛伞', kind === 'torn' ? 'bad' : 'good'),
+      chute: (kind) => this.hud?.toast(kind === 'torn' ? Tf`Chute torn off — too fast (${(this.fm.chute.load / 1000).toFixed(0)} kN) · 速度太大，伞被撕掉` : 'Recovered — chute jettisoned · 已改出，自动抛伞', kind === 'torn' ? 'bad' : 'good'),
       recovered: () => { if (this.fm.chute.state !== 'jettisoned') this.hud?.toast('Recovered · 已改出 → 改平', 'good'); },
       scrape: (p, speed) => { if (speed > 5) this.effects.dust(p, this.fm.vel, 1); this.audio?.thud(Math.min(1, speed / 30)); },
     });
@@ -200,7 +201,7 @@ export class Airplane {
   onFcs(kind, data) {
     if (kind === 'degraded') { this.hud?.toast(data === 'sensor' ? '传感器不一致 → 飞控降级，保护没了（L 回 NORMAL）' : '飞出包线 → 飞控降级，交还给你（L 回 NORMAL）', 'bad'); this.hud?.cards.trigger('degrade'); }
     if (kind === 'floor') this.hud?.toast('α-floor：迎角太大，自动加满油门', 'warn');
-    if (kind === 'trim') this.hud?.toast(`已配平到 ${Math.round(data * 3.6)} km/h`, 'info');
+    if (kind === 'trim') this.hud?.toast(Tf`已配平到 ${Math.round(data * 3.6)} km/h`, 'info');
   }
 
   onStructure(kind, part) {
@@ -211,8 +212,8 @@ export class Airplane {
       this.hud.toldDamageOff = true;
       this.hud.hint('飞机会弯、会断，是真的结构物理。嫌太脆？Esc → 设置里可以关掉', 9000);
     }
-    if (kind === 'yield') { this.hud?.toast(`${name}永久变形了，会一直往一边偏`, 'warn'); this.audio?.creak(1.4); this.hud?.cards.trigger('structure'); }
-    if (kind === 'fail') { this.hud?.toast(`${name}结构断裂！`, 'bad'); this.hud?.cards.trigger('structure'); this.hud?.shake(0.6); }
+    if (kind === 'yield') { this.hud?.toast(Tf`${name}永久变形了，会一直往一边偏`, 'warn'); this.audio?.creak(1.4); this.hud?.cards.trigger('structure'); }
+    if (kind === 'fail') { this.hud?.toast(Tf`${name}结构断裂！`, 'bad'); this.hud?.cards.trigger('structure'); this.hud?.shake(0.6); }
     if (kind === 'flutter') { this.hud?.toast('颤振！超过 V_NE，马上减速', 'bad'); this.hud?.cards.trigger('flutter'); }
   }
 

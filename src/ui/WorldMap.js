@@ -1,4 +1,5 @@
 import { LANDFORMS, REGION } from '../world/worldgen.js';
+import { T, Tf, both, pick, onLang } from '../i18n/index.js';
 
 const TEMPLATE = /* html */ `
 <div class="wmap" id="wMap" hidden>
@@ -47,6 +48,7 @@ export class WorldMap {
       this.close();
       this.onTravel(x, z);
     });
+    onLang(() => { this.side(); if (this.isOpen) this.render(); });
   }
 
   get isOpen() { return !this.el.hidden; }
@@ -82,7 +84,9 @@ export class WorldMap {
     const reg = hf.regionAt(x, z), h = hf.height(x, z), wl = hf.waterLevel(x, z);
     const lm = this.marks?.find((m) => Math.hypot(m.x - x, m.z - z) < Math.max(m.R * 0.6, this.span * 0.015));
     const r = this.over.getBoundingClientRect();
-    this.tip.innerHTML = `<b>${lm ? `${lm.zh} ${lm.en}` : `${reg.land.zh} ${reg.land.en}`}</b><br>${h < wl ? `水面 ${wl > 1 ? `海拔 ${Math.round(wl)} m` : ''}` : `海拔 ${Math.round(h)} m`} · 离你 ${(Math.hypot(x - this.plane.x, z - this.plane.z) / 1000).toFixed(1)} km`;
+    const where = h < wl ? (wl > 1 ? Tf`水面 海拔 ${Math.round(wl)} m` : T('水面')) : Tf`海拔 ${Math.round(h)} m`;
+    const far = (Math.hypot(x - this.plane.x, z - this.plane.z) / 1000).toFixed(1);
+    this.tip.innerHTML = `<b>${lm ? both(lm.zh, lm.en) : both(reg.land.zh, reg.land.en)}</b><br>${where} · ${Tf`离你 ${far} km`}`;
     this.tip.style.opacity = 1;
     this.tip.style.left = `${Math.min(r.width - 190, e.clientX - r.left + 14)}px`;
     this.tip.style.top = `${Math.max(4, e.clientY - r.top - 46)}px`;
@@ -92,7 +96,7 @@ export class WorldMap {
     const found = new Set(this.settings.get('landforms').split(',').filter(Boolean));
     document.getElementById('wCount').textContent = `${found.size} / ${LANDFORMS.length}`;
     document.getElementById('wForms').innerHTML = LANDFORMS.map((l) =>
-      `<li class="${found.has(l.id) ? 'got' : ''}"><i style="background: rgb(${l.map.join(',')})"></i>${l.zh}<small>${l.en}</small><em>${found.has(l.id) ? '✓' : ''}</em></li>`).join('');
+      `<li class="${found.has(l.id) ? 'got' : ''}"><i style="background: rgb(${l.map.join(',')})"></i>${pick(`${l.zh}<small>${l.en}</small>`, l.en)}<em>${found.has(l.id) ? '✓' : ''}</em></li>`).join('');
   }
 
   /** Coarse tile first (instant), then the sharp one. */
@@ -122,7 +126,7 @@ export class WorldMap {
       for (let j = -r; j <= r; j++) {
         for (let i = -r; i <= r; i++) {
           const cell = hf.cellAt(ix + i, iz + j);
-          label(cell.land.zh, X(cell.x), Y(cell.z) - 22, `500 ${span <= 30000 ? 18 : span <= 52000 ? 13 : 11}px Fredoka, "PingFang SC", sans-serif`, span <= 30000 ? 'rgba(255,250,243,.95)' : 'rgba(255,250,243,.7)');
+          label(pick(cell.land.zh, cell.land.en), X(cell.x), Y(cell.z) - 22, `500 ${span <= 30000 ? 18 : span <= 52000 ? 13 : 11}px Fredoka, "PingFang SC", sans-serif`, span <= 30000 ? 'rgba(255,250,243,.95)' : 'rgba(255,250,243,.7)');
         }
       }
     }
@@ -130,7 +134,7 @@ export class WorldMap {
       const x = X(m.x), y = Y(m.z);
       if (x < 8 || y < 8 || x > S - 8 || y > S - 8) continue;
       label(ICON[m.type] ?? '◆', x, y, '700 20px sans-serif', m.lava ? '#ffb347' : '#fff');
-      if (span <= 30000) label(m.zh, x, y + 20, '500 14px Fredoka, "PingFang SC", sans-serif', '#ffe9a8');
+      if (span <= 30000) label(pick(m.zh, m.en), x, y + 20, '500 14px Fredoka, "PingFang SC", sans-serif', '#ffe9a8');
     }
     // home and the aircraft
     label('⌂', X(0), Y(0), '700 22px sans-serif', '#fff');
@@ -143,6 +147,6 @@ export class WorldMap {
     ctx.fillStyle = 'rgba(30,24,20,.6)'; ctx.fillRect(18, S - 34, w + 12, 22);
     ctx.fillStyle = '#fff'; ctx.fillRect(24, S - 20, w, 3);
     ctx.font = '500 13px Fredoka, sans-serif'; ctx.textAlign = 'left'; ctx.fillText(`${km} km`, 26, S - 27);
-    ctx.textAlign = 'center'; label('北 ↑', S - 34, 22, '500 14px Fredoka, "PingFang SC", sans-serif', '#fff');
+    ctx.textAlign = 'center'; label(T('北 ↑'), S - 34, 22, '500 14px Fredoka, "PingFang SC", sans-serif', '#fff');
   }
 }

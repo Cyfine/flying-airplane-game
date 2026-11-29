@@ -1,5 +1,6 @@
 import { PRESETS, presetDesign, makeDesign, summarize, encodeDesign, decodeDesign, diffDesign } from '../aircraft/fcsDesigns.js';
 import { LAWS } from '../aircraft/FlightControl.js';
+import { T, Tf, onLang, original } from '../i18n/index.js';
 
 const DEG = 180 / Math.PI;
 const pct = (v) => `${Math.round(v * 100)}%`;
@@ -135,6 +136,8 @@ export class FcsPanel {
     this.el.addEventListener('keydown', (e) => { if (e.code === 'Escape') { e.stopPropagation(); this.close(); } });
     this.renderPresets();
     this.setExpanded(false);
+    // text assembled in code (the chain summary, the bench captions) is rebuilt when the language changes
+    onLang(() => { if (!this.fcs) return; this.$('[data-live]').textContent = ''; this.refresh(); if (this._bench) this.showBench(this._bench); });
   }
 
   get isOpen() { return !this.el.hidden; }
@@ -158,7 +161,7 @@ export class FcsPanel {
     this.el.querySelectorAll('[data-law]').forEach((b) => b.classList.toggle('sel', b.dataset.law === this.law));
     const warn = $('[data-warn]');
     const msg = this.law !== 'NORMAL'
-      ? (this.degraded ? `飞控已降级（${this.degraded === 'sensor' ? '传感器不一致' : '飞出了包线'}）。下面的设计只在 NORMAL 下起作用，点 NORMAL 或按 L 回去。` : '下面的设计只在 NORMAL 下起作用。')
+      ? (this.degraded ? Tf`飞控已降级（${this.degraded === 'sensor' ? '传感器不一致' : '飞出了包线'}）。下面的设计只在 NORMAL 下起作用，点 NORMAL 或按 L 回去。` : '下面的设计只在 NORMAL 下起作用。')
       : this.unstable && d.inner.kind === 'pid' ? '这架飞机是静不稳定的：没有模型的 PID 内环压不住它的抬头趋势，限制会被冲过去。换成"模型求逆"对比一下。' : '';
     warn.hidden = !msg; warn.textContent = msg;
     this.renderPresets();
@@ -239,16 +242,16 @@ export class FcsPanel {
     else if ('save' in ds) { this.custom = makeDesign(this.design); this.cb.onSave?.(this.custom); this.flash(t, '已保存'); }
     else if ('copy' in ds) {
       const code = encodeDesign(this.design);
-      (navigator.clipboard?.writeText(code) ?? Promise.reject()).then(() => this.flash(t, '已复制'), () => { window.prompt('复制这段代码', code); });
+      (navigator.clipboard?.writeText(code) ?? Promise.reject()).then(() => this.flash(t, '已复制'), () => { window.prompt(T('复制这段代码'), code); });
     } else if ('paste' in ds) {
-      const code = window.prompt('粘贴一段飞控代码（FCS1.…）');
+      const code = window.prompt(T('粘贴一段飞控代码（FCS1.…）'));
       if (code == null) return;
       const d = decodeDesign(code);
       if (d) this.cb.onDesign?.(d, 'custom'); else this.flash(t, '不是有效的代码');
     }
   }
 
-  flash(btn, text) { const old = btn.textContent; btn.textContent = text; setTimeout(() => { btn.textContent = old; }, 1300); }
+  flash(btn, text) { const old = original(btn); btn.textContent = text; setTimeout(() => { btn.textContent = old; }, 1300); }
 
   // ---------------------------------------------------------------- live readouts (≈10 Hz)
   tick(fm, ghostSep) {
@@ -256,29 +259,30 @@ export class FcsPanel {
     const f = fm.fcs, pr = f.protect, t = fm.telemetry, c = fm.controls;
     const lit = { protect: pr.alpha || pr.g || pr.bank || pr.att || pr.spd || pr.floor, plant: Math.max(Math.abs(fm.cmd.pitch), Math.abs(fm.cmd.roll)) > 0.98 };
     this.el.querySelectorAll('[data-stage]').forEach((b) => { b.classList.toggle('lit', !!lit[b.dataset.stage]); b.classList.toggle('ovr', b.dataset.stage === 'protect' && pr.ovr); });
-    const names = [pr.ovr && '超控中', pr.alpha && '迎角', pr.g && '过载', pr.bank && '坡度', pr.att && '姿态', pr.spd && '超速', pr.floor && 'α-floor'].filter(Boolean);
+    const names = [pr.ovr && '超控中', pr.alpha && '迎角', pr.g && '过载', pr.bank && '坡度', pr.att && '姿态', pr.spd && '超速', pr.floor && 'α-floor'].filter(Boolean).map(T);
     this.$('[data-live]').textContent = f.active
-      ? `杆 ${c.pitch >= 0 ? '+' : ''}${c.pitch.toFixed(2)} → 要 ${f.nzCmd.toFixed(1)} g → 实际 ${t.g.toFixed(1)} g → 舵面 ${fm.act.pitch >= 0 ? '+' : ''}${fm.act.pitch.toFixed(2)}${names.length ? ' · ' + names.join(' ') : ''}${f.vTrim && this.design.pitch.speedStab ? ` · 配平 ${Math.round(f.vTrim * 3.6)} km/h (J)` : ''}`
-      : `杆直连舵面（${fm.telemetry.onGround ? '在地面' : f.law === 'DIRECT' ? 'DIRECT' : '速度太低'}）`;
-    this.$('[data-sep]').textContent = ghostSep != null ? `相距 ${ghostSep < 1000 ? Math.round(ghostSep) + ' m' : (ghostSep / 1000).toFixed(1) + ' km'}` : '';
+      ? Tf`杆 ${c.pitch >= 0 ? '+' : ''}${c.pitch.toFixed(2)} → 要 ${f.nzCmd.toFixed(1)} g → 实际 ${t.g.toFixed(1)} g → 舵面 ${fm.act.pitch >= 0 ? '+' : ''}${fm.act.pitch.toFixed(2)}${names.length ? ' · ' + names.join(' ') : ''}${f.vTrim && this.design.pitch.speedStab ? Tf` · 配平 ${Math.round(f.vTrim * 3.6)} km/h (J)` : ''}`
+      : Tf`杆直连舵面（${fm.telemetry.onGround ? '在地面' : f.law === 'DIRECT' ? 'DIRECT' : '速度太低'}）`;
+    this.$('[data-sep]').textContent = ghostSep != null ? Tf`相距 ${ghostSep < 1000 ? Math.round(ghostSep) + ' m' : (ghostSep / 1000).toFixed(1) + ' km'}` : '';
   }
 
   setGhost(id) { this.$('[data-ghost]').value = id ?? ''; }
 
   // ---------------------------------------------------------------- bench
-  benchBusy(speed) { this.$('[data-benchfor]').textContent = `克隆机 · ${Math.round(speed * 3.6)} km/h · 测试中…`; }
+  benchBusy(speed) { this.$('[data-benchfor]').textContent = Tf`克隆机 · ${Math.round(speed * 3.6)} km/h · 测试中…`; }
 
   showBench(b) {
     const $ = this.$;
-    $('[data-benchfor]').textContent = `克隆机 · ${Math.round((b.speed ?? 0) * 3.6)} km/h · 不影响你正在飞的这架`;
+    this._bench = b;
+    $('[data-benchfor]').textContent = Tf`克隆机 · ${Math.round((b.speed ?? 0) * 3.6)} km/h · 不影响你正在飞的这架`;
     this.plot($('[data-plot="pitch"]'), b.pitch);
     this.plot($('[data-plot="roll"]'), b.roll);
-    $('[data-cap="pitch"]').textContent = `俯仰：半杆拉 2.2 秒（${b.pitch.unit}）`;
-    $('[data-cap="roll"]').textContent = `滚转：半杆压 1.4 秒（${b.roll.unit}）`;
+    $('[data-cap="pitch"]').textContent = Tf`俯仰：半杆拉 2.2 秒（${b.pitch.unit}）`;
+    $('[data-cap="roll"]').textContent = Tf`滚转：半杆压 1.4 秒（${b.roll.unit}）`;
     const m = b.m, lv = b.levels ?? {};
     const chip = (label, val, level) => `<span class="lv${level ?? 0}"><small>${label}</small><b>${val}</b></span>`;
     const num = (v, f) => (v === v && v != null ? f(v) : '—');
-    const grade = b.unstable ? '不稳定' : b.level >= 1 && b.level <= 3 ? `${b.level} 级` : '很差';
+    const grade = b.unstable ? '不稳定' : b.level >= 1 && b.level <= 3 ? Tf`${b.level} 级` : '很差';
     $('[data-metrics]').innerHTML = b.pitch.y.length < 60 ? chip('结果', '发散', 4)
       : chip('延迟', num(m.delay, (v) => `${Math.round(v * 1000)} ms`), lv.delay) + chip('阻尼 ζ', num(m.zeta, (v) => v.toFixed(2)), lv.zeta)
         + chip('CAP', num(m.cap, (v) => v.toFixed(2)), lv.cap) + chip('滚转 τ', num(m.tauRoll, (v) => `${v.toFixed(2)} s`), lv.roll)

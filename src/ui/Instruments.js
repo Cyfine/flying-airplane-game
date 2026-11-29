@@ -5,6 +5,7 @@
  *   PFD          (bottom) — horizon + pitch ladder, waterline W vs flight-path marker (their gap IS α),
  *                           bank scale, AoA indexer (stall + protection marks), G meter
  */
+import { T } from '../i18n/index.js';
 const DEG = 180 / Math.PI;
 const C = {
   ink: 'rgba(255,255,255,0.92)', dim: 'rgba(255,255,255,0.55)', faint: 'rgba(255,255,255,0.22)',
@@ -100,7 +101,7 @@ export class Instruments {
     ctx.fillStyle = 'rgba(10,12,22,0.85)'; ctx.fill();
     ctx.strokeStyle = v < vs * 1.1 ? C.red : C.ink; ctx.lineWidth = 1; ctx.stroke();
     this.label(ctx, s.crashed ? '—' : Math.round(v).toString(), x + w / 2 - 6, cy, v < vs * 1.1 ? C.red : C.ink, 'center', '600 20px "IBM Plex Mono", monospace');
-    this.label(ctx, 'IAS km/h 空速', x, y - 12, C.dim);
+    this.label(ctx, T('IAS km/h 空速'), x, y - 12, C.dim);
     this.label(ctx, `TAS ${Math.round(s.tas * 3.6)}  M ${s.mach.toFixed(2)}`, x, y + h + 12, C.dim);
     this.label(ctx, `Vs ${Math.round(vs)} @${s.nz.toFixed(1)}g`, x, y + h + 26, C.red);
   }
@@ -135,7 +136,7 @@ export class Instruments {
     ctx.fillStyle = 'rgba(10,12,22,0.85)'; ctx.fill();
     ctx.strokeStyle = s.agl < 30 && !s.onGround ? C.amber : C.ink; ctx.stroke();
     this.label(ctx, s.crashed ? '—' : Math.round(alt).toString(), x + w / 2 + 6, cy, C.ink, 'center', '600 20px "IBM Plex Mono", monospace');
-    this.label(ctx, 'ALT m 高度', x + w, y - 12, C.dim, 'right');
+    this.label(ctx, T('ALT m 高度'), x + w, y - 12, C.dim, 'right');
     this.label(ctx, `AGL ${Math.round(s.agl)}`, x + w, y + h + 12, s.agl < 30 ? C.amber : C.dim, 'right');
     this.label(ctx, `${s.vsi >= 0 ? '▲' : '▼'} ${Math.abs(s.vsi).toFixed(1)} m/s`, x + w, y + h + 26, s.vsi >= 0 ? C.green : C.amber, 'right');
     if (Math.abs(s.airmass) > 0.3) this.label(ctx, `${s.airmass > 0 ? 'lift +' : 'sink '}${s.airmass.toFixed(1)}`, x + w, y + h + 40, s.airmass > 0 ? C.green : C.red, 'right');
@@ -202,17 +203,17 @@ export class Instruments {
 
     // AoA indexer (left of PFD)
     this.verticalGauge(ctx, x - 34, y, h, {
-      title: 'AoA 迎角', min: -5, max: 30, value: s.aoa * DEG, unit: '°',
+      title: T('AoA 迎角'), min: -5, max: 30, value: s.aoa * DEG, unit: '°',
       marks: [{ v: s.alphaStall * DEG, c: C.red, t: 'stall' }, ...(s.fbwActive ? [{ v: s.alphaLimit * DEG, c: C.amber, t: 'lim' }] : [])],
       color: s.aoa > s.alphaStall ? C.red : s.aoa > s.alphaLimit - 0.02 && s.fbwActive ? C.amber : C.green,
     });
     // G meter (right of PFD)
     this.verticalGauge(ctx, x + w + 14, y, h, {
-      title: 'G 过载', min: -3, max: Math.max(9, s.maxG + 1), value: s.nz, unit: 'g',
+      title: T('G 过载'), min: -3, max: Math.max(9, s.maxG + 1), value: s.nz, unit: 'g',
       marks: [{ v: s.maxG, c: C.amber, t: 'max' }, { v: 1, c: C.dim, t: '1' }],
       color: s.nz > s.maxG ? C.red : s.nz > s.maxG * 0.8 ? C.amber : C.green, ref: s.fbwActive ? s.nzCmd : null,
     });
-    this.label(ctx, 'W = nose 机头   ◯ = flight path 航迹', cx, y + h + 12, C.dim, 'center');
+    this.label(ctx, T('W = nose 机头   ◯ = flight path 航迹'), cx, y + h + 12, C.dim, 'center');
   }
 
   verticalGauge(ctx, x, y, h, o) {
@@ -249,8 +250,8 @@ export function drawSPlane(canvas, st, trail, fbwPole) {
   ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(W, cy); ctx.moveTo(cx, 0); ctx.lineTo(cx, H); ctx.stroke();
   ctx.font = '10px "IBM Plex Mono", monospace'; ctx.fillStyle = 'rgba(255,255,255,0.6)';
   ctx.textAlign = 'left'; ctx.fillText('Re (1/s)', W - 58, cy - 8); ctx.fillText('Im', cx + 6, 12);
-  ctx.fillStyle = '#ff8d80'; ctx.fillText('unstable 不稳定', cx + 8, H - 10);
-  ctx.fillStyle = '#7dffb0'; ctx.textAlign = 'right'; ctx.fillText('stable 稳定', cx - 8, H - 10);
+  ctx.fillStyle = '#ff8d80'; ctx.fillText(T('unstable 不稳定'), cx + 8, H - 10);
+  ctx.fillStyle = '#7dffb0'; ctx.textAlign = 'right'; ctx.fillText(T('stable 稳定'), cx - 8, H - 10);
   for (let i = -6; i <= 4; i += 2) { ctx.fillStyle = 'rgba(255,255,255,0.4)'; ctx.textAlign = 'center'; if (i) ctx.fillText(String(i), cx + i * k, cy + 12); }
   ctx.fillStyle = 'rgba(255,255,255,0.25)';
   for (const p of trail) { ctx.beginPath(); ctx.arc(cx + p.re * k, cy - p.im * k, 1.5, 0, 7); ctx.fill(); }

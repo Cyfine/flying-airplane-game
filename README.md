@@ -1,4 +1,4 @@
-# the Flying airplane · 3.2
+# the Flying airplane · 3.3
 
 A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
 toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
@@ -61,6 +61,25 @@ Measured with `npm run test:flight`:
   the air, so airspeed ≠ groundspeed and crosswinds are real.
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
+
+## 3.3 — two languages (`src/i18n/`)
+
+English by default, Chinese one click away: the link under the start button, Settings → Language,
+or `?lang=zh` / `?lang=en` in the address. The choice is remembered.
+
+The Chinese strings stay in the code as they were written and double as the keys, gettext-style;
+`i18n/en.js` is a dictionary on top, and `i18n/cards.en.js` holds the knowledge cards whole.
+
+| in the code | how it is translated |
+|---|---|
+| text that lands in the page (templates, `textContent`, toasts, `title` / `aria-label`) | an observer looks each text node up as it lands and remembers the source, so the language switches in place, both ways |
+| `` Tf`已配平到 ${v} km/h` `` | one key with `{}` per value (`{0}` `{1}` to reorder) |
+| `T('…')` | canvas text, and text rebuilt every frame |
+| a label written in both languages (`推力 thrust`) | falls back to its own English half |
+
+`npm run i18n` reads the source the way the game reads the screen and lists every string that is
+missing, only guessed from a bilingual label, or no longer used; `tools/i18n-shots.py` walks the
+whole interface in a headless browser and reports any Chinese still on screen in English mode.
 
 ## 3.2 — the flight-control workbench (key `U`)
 
@@ -188,7 +207,7 @@ red = limit; a quiet screen means all is well ("dark cockpit"). The speed tape n
 TAS is printed under it. The toy layer's throttle bar fills with what the engine is actually giving,
 with a tick where the lever is — spool lag without a word of jargon. Stability numbers moved to the lab (K).
 
-## 2.5 — aeroelasticity and aeroservoelasticity (settings → 气动弹性)
+## 2.5 — aeroelasticity and aeroservoelasticity (Settings → Aeroelasticity)
 
 `aircraft/Aeroelastic.js`: every wing strip is a 2-DOF typical section (bending h, torsion θ about the
 elastic axis; section CG x_θ behind it). Aero couples back through Δα = θ − ḣ/V − κ·tanΛ·h/y; two-term

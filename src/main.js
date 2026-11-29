@@ -31,6 +31,7 @@ import { presetDesign, presetById, encodeDesign, decodeDesign } from './aircraft
 import { LANDFORMS } from './world/worldgen.js';
 import { isa } from './aircraft/atmosphere.js';
 import { lockedReason } from './ui/planeCards.js';
+import { Tf, both, installI18n, setLang, missing, guessed } from './i18n/index.js';
 
 const FX_LAYER = 1;
 const FIXED_DT = 1 / PHYSICS.hz;
@@ -93,6 +94,10 @@ class Game {
 
     // ---------------------------------------------------------------- player & UI
     this.settings = new Settings();
+    const urlLang = new URLSearchParams(location.search).get('lang');      // ?lang=zh / ?lang=en: a link can pick the language
+    if (urlLang === 'zh' || urlLang === 'en') this.settings.set('lang', urlLang);
+    installI18n(document.body, this.settings.get('lang'));                  // before any UI is built: it translates text as it lands
+    this.i18n = { missing, guessed };                                       // strings that reached the screen without an English entry
     this.hud = new Hud(document.body);
     this.audio = new AudioEngine('music/');
     let saved = null;
@@ -118,6 +123,7 @@ class Game {
     });
     this.hud.$('hSettings').addEventListener('click', (e) => { e.stopPropagation(); this.menu.open('settings', { standalone: true }); });
     this.hud.$('hKeys').addEventListener('click', (e) => { e.stopPropagation(); this.menu.open('controls', { standalone: true }); });
+    this.hud.$('hLang').addEventListener('click', (e) => { e.stopPropagation(); this.settings.set('lang', this.settings.get('lang') === 'zh' ? 'en' : 'zh'); });
     this.hud.bindLab({
       onCg: (v) => { this.plane.fm.setCgShift(v); this.plane.fm.analyze(); },
       onLaw: (law) => this.setLaw(law),
@@ -129,14 +135,14 @@ class Game {
         if (k === 'ael') this.settings.set('aeroelastic', !this.settings.get('aeroelastic'));
         this.hud.cards.trigger('aeroelastic');
       },
-      onModel: (m) => { this.settings.set('fcsModel', m); this.hud.toast(`Flight computer model: ${{ oracle: '上帝视角 oracle', nominal: 'A 名义模型', adaptive: 'B 自适应 RLS', indi: 'C INDI' }[m]}`, 'info'); this.hud.cards.trigger('damaged'); },
+      onModel: (m) => { this.settings.set('fcsModel', m); this.hud.toast(Tf`Flight computer model: ${{ oracle: '上帝视角 oracle', nominal: 'A 名义模型', adaptive: 'B 自适应 RLS', indi: 'C INDI' }[m]}`, 'info'); this.hud.cards.trigger('damaged'); },
       onDamage: (role) => {
         const fm = this.plane.fm;
         if (role === 'repair') { for (const s of fm.surfaces) { s.loss = 0; s.twist = 0; s.yield = 0; s.fatigue = 0; } this.hud.toast('修复完成 · repaired', 'good'); return; }
         const s = fm.pickSurface(role);
         if (!s) { this.hud.toast('这架飞机没有这个舵面', 'info'); return; }
         fm.damageSurface(s.name, { wingtip: 0.4, pitch: 0.5, yaw: 0.7 }[role]);
-        this.hud.toast(`${s.name} 被打掉 ${Math.round(fm.surfaces.find((x) => x === s).loss * 100)}%`, 'bad');
+        this.hud.toast(Tf`${s.name} 被打掉 ${Math.round(fm.surfaces.find((x) => x === s).loss * 100)}%`, 'bad');
         this.hud.cards.trigger('damaged');
       },
     });
@@ -307,6 +313,7 @@ class Game {
     if (k === 'master' || k === 'music' || k === 'sfx') this.audio.setVolumes({ [k]: v });
     if (k === 'invertPitch') this.input.invert = v;
     if (k === 'cards') this.cardsOn = v;
+    if (k === 'lang') { setLang(v); const b = this.hud.$('hLang'); b.textContent = v === 'zh' ? 'English' : '中文'; b.lang = v === 'zh' ? 'en' : 'zh-CN'; }
     if (k === 'structure') { this.plane.fm.structure.mode = v; if (v !== 'off' && this.state === 'playing') this.hud.cards.trigger('structure'); }
     if (k === 'fcsModel') this.plane.fm.fcs.setModel(v);
     if (k === 'aeroelastic') { this.plane.fm.elastic.on = v; if (v && this.state === 'playing') this.hud.cards.trigger('aeroelastic'); }
@@ -349,9 +356,9 @@ class Game {
         found.add(reg.land.id);
         this.settings.set('landforms', [...found].join(','));
         this.plane.score += 200;
-        this.hud.toast(`新地貌：${reg.land.zh} ${reg.land.en} · ${found.size} / ${LANDFORMS.length}`, 'good');
+        this.hud.toast(Tf`新地貌：${both(reg.land.zh, reg.land.en)} · ${found.size} / ${LANDFORMS.length}`, 'good');
         this.audio.chime();
-      } else if (!first) this.hud.toast(`${reg.land.zh} · ${reg.land.en}`, 'info');
+      } else if (!first) this.hud.toast(both(reg.land.zh, reg.land.en, ' · '), 'info');
     }
     const seen = (this._seenMarks ??= new Set());
     for (const lm of this.landmarks ?? []) {
@@ -359,7 +366,7 @@ class Game {
       if (seen.has(k) || Math.hypot(lm.x - p.x, lm.z - p.z) > Math.min(lm.R, 1600) + 500) continue;
       seen.add(k);
       this.plane.score += 300;
-      this.hud.toast(`地标：${lm.zh} ${lm.en}${lm.top > 300 ? ` · ${Math.round(lm.top)} m` : ''}`, 'good');
+      this.hud.toast(Tf`地标：${both(lm.zh, lm.en)}${lm.top > 300 ? ` · ${Math.round(lm.top)} m` : ''}`, 'good');
       this.audio.chime();
     }
   }
@@ -385,7 +392,7 @@ class Game {
     if (!quiet) {
       this.settings.set('fcsPreset', presetId);
       if (presetId === 'custom') this.settings.set('fcsCustom', encodeDesign(fcs.design));       // your own design survives a reload
-      else if (this.state === 'playing') this.hud.toast(`飞控：${presetById(presetId).name}`, 'info');
+      else if (this.state === 'playing') this.hud.toast(Tf`飞控：${presetById(presetId).name}`, 'info');
       if (fcs.design.plant.delay >= 0.12) this.hud.cards.trigger('pio');
     }
     this.syncFcsPanel();
@@ -480,7 +487,7 @@ class Game {
   selectType(id) {
     const type = byId(id);
     const locked = lockedReason(type, this.settings);
-    if (locked) { if (this.settings.get('hud') === 'pro') this.hud.toast(`还没解锁：${locked}`, 'info'); else this.hud.hint(`还没解锁：${locked}`, 3500); return; }
+    if (locked) { if (this.settings.get('hud') === 'pro') this.hud.toast(Tf`还没解锁：${locked}`, 'info'); else this.hud.hint(Tf`还没解锁：${locked}`, 3500); return; }
     try { localStorage.setItem('aircraft', type.id); } catch { /* ignore */ }
     this.hud.select(type);
     if (type === this.plane.type && this.state !== 'playing') return;

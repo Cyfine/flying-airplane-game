@@ -27,6 +27,7 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run lint
+      - run: npm run i18n
       - run: npm run build
       - run: rm -f dist/game.js.map
       - uses: actions/configure-pages@v5

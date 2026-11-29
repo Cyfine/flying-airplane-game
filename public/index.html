@@ -322,6 +322,21 @@
     body.fcsw-open .tch, body.fcsw-open .pill { display: none !important; }
   }
   @media (max-height: 520px) and (min-width: 761px) { .fcsw { top: 54px; width: min(404px, 52vw); } body.fcsw-open .tch__r, body.fcsw-open .tch__btns, body.fcsw-open .pill { display: none !important; } }
+  /* ---- English (html[lang] is set by i18n/index.js): the same layouts, with room for longer words ---- */
+  html[lang="en"] .set { grid-template-columns: 168px 1fr 40px; }
+  html[lang="en"] .sheet { width: min(600px, 92vw); }
+  html[lang="en"] .menu .seg button { white-space: nowrap; padding: 6px 12px; }
+  html[lang="en"] .menu .seg button::first-letter, html[lang="en"] .fcsw__row label::first-letter { text-transform: uppercase; }
+  html[lang="en"] .fcsw__row label { flex-basis: 138px; line-height: 1.25; padding: 4px 0; }
+  html[lang="en"] .fcsw__chain button b { font-size: 10.5px; } html[lang="en"] .fcsw__chain button small { white-space: normal; line-height: 1.25; }
+  html[lang="en"] #labSens button, html[lang="en"] #labDmg button { font-size: 9.5px; }
+  html[lang="en"] body.touch .corner { gap: 4px; right: 8px; } html[lang="en"] body.touch .corner .round { padding: 6px 8px; font-size: 12px; }
+  @media (max-width: 560px) {
+    html[lang="en"] body.flying .header h1 { visibility: hidden; }                 /* the four corner buttons need the width */
+    html[lang="en"] .set { grid-template-columns: minmax(0, 1fr) auto 34px; }      /* each row sizes its own control */
+    html[lang="en"] .set input[type=range] { width: 124px; }
+    html[lang="en"] .menu .seg button { padding: 6px 9px; font-size: 13px; }
+  }
   /* ---- on-screen sticks (touch screens) ---- */
   .tch { display: none; } body.touch.flying .tch { display: block; }
   .tch__pad { position: fixed; bottom: max(18px, env(safe-area-inset-bottom)); width: 132px; height: 132px; z-index: 5; border-radius: 50%; background: rgba(14,18,32,.3); border: 1.5px solid rgba(255,255,255,.4); touch-action: none; user-select: none; -webkit-user-select: none; overflow: hidden; }

@@ -1,3 +1,4 @@
+import { T, Tf } from '../i18n/index.js';
 /**
  * A flight-control DESIGN: everything the NORMAL law does, as data. The computer is a chain of
  * five stages, each replaceable on its own:
@@ -157,7 +158,7 @@ export function decodeDesign(code) {
   } catch { return null; }
 }
 
-/** One short phrase per stage, for the signal-chain tiles. */
+/** One short phrase per stage, for the signal-chain tiles (in the current language). */
 export function summarize(design) {
   const p = design.pitch, r = design.roll, pr = design.protect, i = design.inner, pl = design.plant;
   const pitch = { nz: '过载 G', cstar: p.speedStab ? 'C*U' : 'C*', rate: '俯仰率', gamma: '爬升角', direct: '直连' }[p.mode];
@@ -165,10 +166,10 @@ export function summarize(design) {
   const kinds = [pr.alpha, pr.g].filter((k) => k !== 'off');
   const prot = !kinds.length ? '无' : kinds.every((k) => k === 'hard') ? '硬' : kinds.every((k) => k === 'soft') ? '软' : '混合';
   return {
-    shape: design.shape.expo > 0.05 || design.shape.deadband > 0.01 ? '有曲线' : '线性',
-    command: `${pitch} · ${roll}`,
-    protect: prot + (pr.override ? ' · 可超控' : ''),
-    inner: i.kind === 'pid' ? (i.sched ? 'PID 调度' : 'PID 固定') : '求逆 NDI',
-    plant: pl.fault !== 'none' ? '传感器故障' : pl.delay > 0.005 ? `延迟 ${Math.round(pl.delay * 1000)} ms` : pl.rate < 0.95 ? '舵机慢' : '理想',
+    shape: T(design.shape.expo > 0.05 || design.shape.deadband > 0.01 ? '有曲线' : '线性'),
+    command: `${T(pitch)} · ${T(roll)}`,
+    protect: T(prot) + (pr.override ? T(' · 可超控') : ''),
+    inner: T(i.kind === 'pid' ? (i.sched ? 'PID 调度' : 'PID 固定') : '求逆 NDI'),
+    plant: pl.fault !== 'none' ? T('传感器故障') : pl.delay > 0.005 ? Tf`延迟 ${Math.round(pl.delay * 1000)} ms` : T(pl.rate < 0.95 ? '舵机慢' : '理想'),
   };
 }

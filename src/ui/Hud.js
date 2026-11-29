@@ -3,6 +3,7 @@ import { Instruments, drawSPlane } from './Instruments.js';
 import { Cards } from './Cards.js';
 import { PAGES, prepCanvas, drawVn, drawStruct, drawFctl, planform } from './Mfd.js';
 import { renderPlaneCards, markSelected } from './planeCards.js';
+import { T, Tf } from '../i18n/index.js';
 
 const _p = new Vector3();
 const DEG = 180 / Math.PI;
@@ -77,7 +78,7 @@ const TEMPLATE = /* html */ `
     <div class="toycards" id="hPlanes"></div>
     <button id="hGo" class="btn primary big">正在生成地形…</button>
     <p class="three"><span><kbd>S</kbd><kbd>W</kbd> 抬头 / 低头</span><span><kbd>A</kbd><kbd>D</kbd> 转弯</span><span><kbd>Shift</kbd> 加油门</span></p>
-    <p class="links"><button class="link" id="hSettings">设置</button><button class="link" id="hKeys">全部按键</button></p>
+    <p class="links"><button class="link" id="hSettings">设置</button><button class="link" id="hKeys">全部按键</button><button class="link" id="hLang" lang="zh-CN">中文</button></p>
   </div>
 </div>
 
@@ -139,7 +140,7 @@ export class Hud {
 
   setLoading(fraction) {
     const b = this.el.go;
-    if (fraction < 1) { b.textContent = `正在生成地形… ${Math.round(fraction * 100)}%`; b.disabled = true; }
+    if (fraction < 1) { b.textContent = Tf`正在生成地形… ${Math.round(fraction * 100)}%`; b.disabled = true; }
     else { b.textContent = '起飞'; b.disabled = false; }
   }
 
@@ -223,19 +224,19 @@ export class Hud {
     const qN = 0.5 * fm.telemetry.rho * fm.telemetry.airspeed ** 2;
     this.$('labEl').textContent = el.on
       ? `bending ${el.fh} Hz · torsion ${el.ft.toFixed(1)} Hz · tip h ${(el.tip.h * 100).toFixed(1)} cm θ ${(el.tip.th * DEG).toFixed(2)}° · q/q_D ${(qN / el.qD * 100).toFixed(0)}%${el.kappa0 < 0.6 ? ' · sweep ' + (fm.surfaces.find((s) => s.el)?.el.sweep * DEG).toFixed(0) + '°' : ''}`
-      : '气动弹性关：机翼是刚体 (settings → 气动弹性)';
+      : T('气动弹性关：机翼是刚体 (settings → 气动弹性)');
     if (!st) return;
     const sm = `${(st.margin * 100).toFixed(0)} cm (${(st.marginMac * 100).toFixed(0)}% MAC)`;
     let txt;
     if (st.unstable) {
-      txt = `开环<b class="bad">不稳定</b>：一个实根在右半平面 (RHP)，扰动每 <b>${st.t2.toFixed(2)} s</b> 翻倍。NASA 试飞得出人类可控极限约 0.33 s。` +
-        (fcs.law === 'NORMAL' ? ' 计算机把闭环极点放到左半平面（◯），所以你感觉不到。' : ` <b class="bad">${fcs.law} 下没有人能长时间飞住它。</b>`);
+      txt = Tf`开环<b class="bad">不稳定</b>：一个实根在右半平面 (RHP)，扰动每 <b>${st.t2.toFixed(2)} s</b> 翻倍。NASA 试飞得出人类可控极限约 0.33 s。` +
+        (fcs.law === 'NORMAL' ? T(' 计算机把闭环极点放到左半平面（◯），所以你感觉不到。') : Tf` <b class="bad">${fcs.law} 下没有人能长时间飞住它。</b>`);
     } else if (st.roots[0].im !== 0) {
-      txt = `开环稳定：一对共轭复根 = 阻尼振荡。ζ = ${st.zeta.toFixed(2)}（越接近 1 越不晃），ωn = ${st.wn.toFixed(2)} rad/s（越大响应越快）。重心后移会让两根靠拢、合并到实轴，再有一个越过虚轴。`;
+      txt = Tf`开环稳定：一对共轭复根 = 阻尼振荡。ζ = ${st.zeta.toFixed(2)}（越接近 1 越不晃），ωn = ${st.wn.toFixed(2)} rad/s（越大响应越快）。重心后移会让两根靠拢、合并到实轴，再有一个越过虚轴。`;
     } else {
-      txt = `开环稳定但过阻尼：两个负实根。重心再后移，其中一个会越过虚轴进入右半平面。`;
+      txt = T('开环稳定但过阻尼：两个负实根。重心再后移，其中一个会越过虚轴进入右半平面。');
     }
-    this.$('labTxt').innerHTML = `静稳定裕度 static margin <b>${sm}</b><br>${txt}`;
+    this.$('labTxt').innerHTML = Tf`静稳定裕度 static margin <b>${sm}</b><br>${txt}`;
     const res = fcs.model === 'indi' ? fcs.resid : fcs.model === 'adaptive' ? { x: fcs.theta[0][0], y: fcs.theta[1][0], z: fcs.theta[2][0] } : null;
     const resTxt = res ? `  ·  ${fcs.model === 'indi' ? 'τ residual' : 'RLS bias'} [${(res.x / 1000).toFixed(1)}, ${(-res.z / 1000).toFixed(1)}, ${(-res.y / 1000).toFixed(1)}] kNm (pitch, roll, yaw)` : '';
     this.$('labNums').textContent = resTxt + `  L_α=${(st.La / 1000).toFixed(0)} kN/rad  M_α=${(st.Ma / 1000).toFixed(1)} kNm/rad  M_q=${(st.Mq / 1000).toFixed(1)} kNm·s  V=${(st.V * 3.6).toFixed(0)} km/h`;
@@ -291,7 +292,7 @@ export class Hud {
       else if (warnings.stall) { txt = engineless ? '失速了！推一点杆（W），让它重新攒速度' : '失速了！推一点杆（W），加油门'; kind = 'warn'; }
       else if (!engineless && fm.fuel < 15 && !t.onGround) { txt = fm.fuel <= 0 ? '没油了，滑翔找地方降落' : '油快没了，去撞那些发光的球'; kind = 'warn'; }
       else if (performance.now() < this.hintUntil) txt = this.hintText;
-      this.bubble(txt, kind);
+      this.bubble(T(txt), kind);
     } else this.bubble('');
 
     // DOM panels at ~15 Hz
@@ -312,7 +313,7 @@ export class Hud {
       e.thr.style.width = `${Math.round(this.engineFraction(fm) * 100)}%`;   // what the engine is actually giving…
       e.thrG.style.left = `calc(${Math.round(fm.controls.throttle * 100)}% - 1.5px)`;   // …and where you put the lever
       e.thr.classList.toggle('ab', !!t.afterburner);
-      this.$('tThrL').textContent = fm.engine.kind === 'human' ? `踏板 · 体力 ${Math.round(fm.fuel)}%` : '油门';
+      this.$('tThrL').textContent = fm.engine.kind === 'human' ? Tf`踏板 · 体力 ${Math.round(fm.fuel)}%` : T('油门');
       e.thr.parentElement.parentElement.style.visibility = engineless ? 'hidden' : '';
       return;   // the instrument panels below are hidden: don't spend time on them
     }
@@ -340,16 +341,16 @@ export class Hud {
     law.className = 'law ' + (fcs.recovering ? 'recovery' : fcs.law.toLowerCase());
     const a = [];
     if (!crashed) {
-      if (fcs.law !== 'DIRECT' && !fcs.active && !fcs.recovering) a.push(['dim', fcs.groundMode ? 'GND θ' : '直通 PASS']);
+      if (fcs.law !== 'DIRECT' && !fcs.active && !fcs.recovering) a.push(['dim', fcs.groundMode ? 'GND θ' : T('直通 PASS')]);
       if (fcs.protect.alpha) a.push(['amb', 'α-LIM']);
       if (fcs.protect.g) a.push(['amb', 'G-LIM']);
       if (fcs.protect.bank) a.push(['amb', 'BANK']);
       const cs = fm.chute.state;
       if (cs === 'deployed') a.push(['amb', 'CHUTE']); else if (cs === 'torn') a.push(['red', 'CHUTE ✕']);
       if (!engineless && (!fm.engineRunning || (fm.parts.engine && !fm.parts.engine.attached))) a.push(['red', 'ENG OUT']);
-      else if (!engineless && fm.fuel <= 0) a.push(['red', fm.engine.kind === 'human' ? '没力气了' : 'FUEL 0']);
+      else if (!engineless && fm.fuel <= 0) a.push(['red', fm.engine.kind === 'human' ? T('没力气了') : 'FUEL 0']);
       const lost = Object.values(fm.parts).filter((p) => !p.attached).length;
-      if (lost) a.push(['red', `部件 ✕${lost}`]);
+      if (lost) a.push(['red', Tf`部件 ✕${lost}`]);
     }
     const html = a.map(([k, txt]) => `<i class="${k}">${txt}</i>`).join('');
     if (html !== this._fmaHtml) { this.$('fmaAct').innerHTML = html; this._fmaHtml = html; }
@@ -365,11 +366,11 @@ export class Hud {
     const eng = fm.parts.engine ? (fm.parts.engine.attached ? Math.round(100 * fm.parts.engine.health / fm.parts.engine.maxHealth) : 0) : 100;
     let note = '';
     if (engineless) {
-      $('eKind').textContent = '无动力 glider';
+      $('eKind').textContent = T('无动力 glider');
       const sink = -t.vs;
-      note = crashed ? '' : sink > 0.15 ? `滑翔比 glide ≈ ${Math.round(t.airspeed / sink)} : 1` : t.vs > 0.3 ? `在上升气流里 · climbing +${t.vs.toFixed(1)} m/s` : '';
+      note = crashed ? '' : sink > 0.15 ? Tf`滑翔比 glide ≈ ${Math.round(t.airspeed / sink)} : 1` : t.vs > 0.3 ? Tf`在上升气流里 · climbing +${t.vs.toFixed(1)} m/s` : '';
     } else {
-      $('eKind').textContent = (e.kind === 'jet' ? '涡扇 jet' : e.kind === 'prop' ? '活塞 prop' : '人力 human') + (eng < 100 ? ` · ${eng}%` : '');
+      $('eKind').textContent = T(e.kind === 'jet' ? '涡扇 jet' : e.kind === 'prop' ? '活塞 prop' : '人力 human') + (eng < 100 ? ` · ${eng}%` : '');
       let act, cmd, maxT, l1, l2, v2;
       if (e.kind === 'jet') {
         const ab = !e.noAb, tgt = fm.engineRunning ? Math.max(e.idle, thr) : 0;
@@ -383,7 +384,7 @@ export class Hud {
         const P = t.thrust * Math.max(1, t.airspeed);
         act = P / e.power; cmd = thr * e.eta; maxT = e.staticThrust; l1 = '踏板 effort'; l2 = '功率 power'; v2 = `${Math.round(P)} W`;
       }
-      $('eL1').textContent = l1; $('eL2').textContent = l2;
+      $('eL1').textContent = T(l1); $('eL2').textContent = T(l2);
       const abGate = e.kind === 'jet' && !e.noAb;       // lever drawn on the N1 scale: MIL power = 100 %, then the reheat gate
       pct($('eLev'), abGate ? Math.min(thr, 0.85) / 0.85 : thr);
       $('eLevV').textContent = abGate && thr > 0.85 ? `AB ${Math.round(((thr - 0.85) / 0.15) * 100)}%` : `${Math.round((abGate ? thr / 0.85 : thr) * 100)}%`;
@@ -396,7 +397,7 @@ export class Hud {
       if (!crashed && fm.engineRunning && cmd - act > 0.08) note = '↑ 转速在追 · spooling up';
       else if (!crashed && fm.engineRunning && act - cmd > 0.08) note = '↓ 转速在降 · spooling down';
     }
-    $('eNote').textContent = note;
+    $('eNote').textContent = T(note);
   }
 
   // ---------------------------------------------------------------- avionics: MFD
@@ -414,16 +415,16 @@ export class Hud {
       const r = drawVn(ctx, W, H, { eas, nz: crashed ? 1 : t.g, nzCmd: fcs.law === 'NORMAL' && fcs.active && !crashed ? fcs.nzCmd : null, vs1: fm.speeds(1).vs * sig, maxG, minG, vlim });
       const ps = crashed ? 0 : t.ps;
       cap = crashed ? '—'
-        : r.overspeed ? `<b class="m-bad">超速 overspeed</b> +${Math.round((eas - vlim) * 3.6)} km/h`
-        : r.outside ? '<b class="m-bad">出包线 outside the envelope</b>'
-        : `还能拉 <b class="${r.margin < 0.15 * maxG ? 'm-warn' : 'm-ok'}">+${r.margin.toFixed(1)} g</b> · ${r.stallLimited ? '先失速 stall first' : '先到结构极限 G-limit first'}`;
-      if (!crashed) cap += `<br>剩余功率 Ps <b class="${ps >= 0 ? 'm-ok' : 'm-warn'}">${ps >= 0 ? '+' : ''}${ps.toFixed(0)} m/s</b> · ${ps >= 0 ? '能量在增加' : '在消耗能量'}`;
+        : r.overspeed ? `<b class="m-bad">${T('超速 overspeed')}</b> +${Math.round((eas - vlim) * 3.6)} km/h`
+        : r.outside ? `<b class="m-bad">${T('出包线 outside the envelope')}</b>`
+        : Tf`还能拉 <b class="${r.margin < 0.15 * maxG ? 'm-warn' : 'm-ok'}">+${r.margin.toFixed(1)} g</b> · ${r.stallLimited ? '先失速 stall first' : '先到结构极限 G-limit first'}`;
+      if (!crashed) cap += `<br>${T('剩余功率 Ps')} <b class="${ps >= 0 ? 'm-ok' : 'm-warn'}">${ps >= 0 ? '+' : ''}${ps.toFixed(0)} m/s</b> · ${T(ps >= 0 ? '能量在增加' : '在消耗能量')}`;
     } else if (page === 'struct') {
       drawStruct(ctx, W, H, fm, this.geo);
       const st = fm.structure, w = st.worst;
-      const bits = [st.mode === 'off' ? '损伤关：只显示载荷' : `最吃力 <b class="${w.r >= 1 ? 'm-bad' : w.r >= 0.8 ? 'm-warn' : 'm-ok'}">${w.name || '—'} ${Math.round(w.r * 100)}%</b>`];
-      if (st.mode === 'off') bits.push(`最吃力 ${w.name || '—'} ${Math.round(w.r * 100)}%`);
-      if (st.mode === 'fatigue') bits.push(`疲劳 fatigue <b class="${st.maxFatigue > 0.6 ? 'm-bad' : st.maxFatigue > 0.3 ? 'm-warn' : 'm-ok'}">${Math.round(st.maxFatigue * 100)}%</b>`);
+      const bits = [st.mode === 'off' ? T('损伤关：只显示载荷') : Tf`最吃力 <b class="${w.r >= 1 ? 'm-bad' : w.r >= 0.8 ? 'm-warn' : 'm-ok'}">${w.name || '—'} ${Math.round(w.r * 100)}%</b>`];
+      if (st.mode === 'off') bits.push(Tf`最吃力 ${w.name || '—'} ${Math.round(w.r * 100)}%`);
+      if (st.mode === 'fatigue') bits.push(Tf`疲劳 fatigue <b class="${st.maxFatigue > 0.6 ? 'm-bad' : st.maxFatigue > 0.3 ? 'm-warn' : 'm-ok'}">${Math.round(st.maxFatigue * 100)}%</b>`);
       const lost = Object.values(fm.parts).filter((p) => !p.attached).map((p) => p.name);
       if (lost.length && !crashed) bits.push(`<b class="m-bad">${lost.join(' ')} ✕</b>`);
       cap = bits.join(' · ');
@@ -431,7 +432,7 @@ export class Hud {
       drawFctl(ctx, W, H, fm, this.geo);
       const mode = fcs.recovering ? (fcs.rocking ? 'ROCKING' : 'RECOVERY') : fcs.law;
       const model = { oracle: '上帝视角', nominal: 'A 名义', adaptive: 'B 自适应', indi: 'C INDI' }[fcs.model] ?? fcs.model;
-      cap = `${LAW_TEXT[mode]}${fcs.law === 'NORMAL' ? ` · 模型 ${model}` : ''}`;
+      cap = T(LAW_TEXT[mode]) + (fcs.law === 'NORMAL' ? Tf` · 模型 ${model}` : '');
     }
     if (cap !== this._cap) { $('mCap').innerHTML = cap; this._cap = cap; }
   }

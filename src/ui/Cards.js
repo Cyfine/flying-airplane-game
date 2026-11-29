@@ -1,7 +1,11 @@
 /**
  * Event-triggered knowledge cards: each fires once per session, the first time the thing
- * it explains actually happens to you. Chinese text, English terms in parentheses.
+ * it explains actually happens to you. Chinese text, English terms in parentheses; the English
+ * edition of each card is in i18n/cards.en.js under the same id.
  */
+import { pick, onLang } from '../i18n/index.js';
+import { CARDS_EN } from '../i18n/cards.en.js';
+
 export const CARDS = {
   law_NORMAL: {
     tag: '飞控', title: '正常法则 NORMAL law',
@@ -150,6 +154,7 @@ export class Cards {
     this.queue = [];
     this.showing = null;
     this.el.addEventListener('click', () => this.dismiss());
+    onLang(() => { if (this.showing) this.draw(); });
   }
 
   trigger(id, vars = {}) {
@@ -166,12 +171,17 @@ export class Cards {
   next() {
     const item = this.queue.shift();
     if (!item) { this.showing = null; this.el.classList.remove('on'); return; }
-    const c = CARDS[item.id];
     this.showing = item;
-    this.el.innerHTML = `<div class="tag">${c.tag} · 知识卡</div><h3>${c.title}</h3><p>${c.body.replace(/\{(\w+)\}/g, (_, k) => item.vars?.[k] ?? '')}</p><small>click to dismiss · 点击关闭</small>`;
+    this.draw();
     this.el.classList.add('on');
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.dismiss(), 14000);
+  }
+
+  /** Paint the card that is showing, in the current language. */
+  draw() {
+    const item = this.showing, c = pick(CARDS[item.id], CARDS_EN[item.id]);
+    this.el.innerHTML = `<div class="tag">${c.tag}${pick(' · 知识卡', '')}</div><h3>${c.title}</h3><p>${c.body.replace(/\{(\w+)\}/g, (_, k) => item.vars?.[k] ?? '')}</p><small>click to dismiss · 点击关闭</small>`;
   }
 
   dismiss() {

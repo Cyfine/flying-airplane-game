@@ -14,6 +14,7 @@ export const DEFAULTS = Object.freeze({
   invertPitch: false,     // false: S / ↓ pulls the nose up (flight-sim convention)
   hud: 'simple',          // simple | pro
   cards: true,            // knowledge cards in instrument mode
+  lang: 'en',             // en | zh — interface language (i18n/index.js); English unless the player picks Chinese
   structure: 'fatigue',   // off | real | fatigue — over-G yields/breaks parts, V_NE flutter, fatigue. On by default: breaking it is half the fun
   aeroelastic: true,      // wings bend and twist: divergence, aileron reversal, flutter, ASE
   fcsModel: 'indi',       // oracle | nominal | adaptive | indi — what the flight computer believes
@@ -47,6 +48,7 @@ export class Settings {
       }
     } catch { /* storage blocked or corrupt: defaults */ }
     if (!QUALITY[this.values.quality]) this.values.quality = DEFAULTS.quality;
+    if (this.values.lang !== 'zh') this.values.lang = 'en';
   }
 
   get(k) { return this.values[k]; }
@@ -65,7 +67,7 @@ export class Settings {
   }
 
   reset() {
-    const keep = { discovered: this.values.discovered, landforms: this.values.landforms, rev: DEFAULTS.rev, fcsCustom: this.values.fcsCustom };
+    const keep = { discovered: this.values.discovered, landforms: this.values.landforms, rev: DEFAULTS.rev, fcsCustom: this.values.fcsCustom, lang: this.values.lang };
     for (const [k, v] of Object.entries(DEFAULTS)) this.set(k, k in keep ? keep[k] : v);
   }
 }

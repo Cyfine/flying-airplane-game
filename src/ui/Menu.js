@@ -38,6 +38,7 @@ const TEMPLATE = /* html */ `
           <div class="set"><label>结构损伤<small>过载会弯、会断；太快会颤振。嫌太脆就关掉</small></label><div class="seg" data-key="structure"><button data-v="off">关</button><button data-v="real">真实</button><button data-v="fatigue">+疲劳</button></div></div>
           <div class="set"><label for="sAel">气动弹性<small>机翼会弯会扭：反效、发散、真颤振。可以关</small></label><input type="checkbox" class="sw" id="sAel" data-key="aeroelastic"></div></div>
         <div class="grp"><h3>界面</h3>
+          <div class="set"><label>语言 Language</label><div class="seg" data-key="lang"><button data-v="en" lang="en">English</button><button data-v="zh" lang="zh-CN">中文</button></div></div>
           <div class="set"><label>仪表</label><div class="seg" data-key="hud"><button data-v="simple">简单</button><button data-v="pro">完整仪表</button></div></div>
           <div class="set"><label for="sCards">知识卡<small>完整仪表下，遇到相关情况时讲原理</small></label><input type="checkbox" class="sw" id="sCards" data-key="cards"></div></div>
       </div>

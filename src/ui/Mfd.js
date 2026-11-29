@@ -6,6 +6,7 @@
  * Colour convention (Boeing/Airbus): magenta = commanded/target, green = actual,
  * amber = caution, red = limit. A quiet page is a good page.
  */
+import { T } from '../i18n/index.js';
 const DEG = 180 / Math.PI;
 export const MFD_COLORS = {
   ink: 'rgba(255,255,255,0.92)', dim: 'rgba(255,255,255,0.5)', faint: 'rgba(255,255,255,0.16)',
@@ -140,7 +141,7 @@ export function drawStruct(ctx, W, H, fm, geo) {
   const sx = W - 46, sy = 10, sh = H - 30;
   const Ys = (r) => sy + sh - (Math.min(1.5, r) / 1.5) * sh;
   for (let i = 0; i < sh; i++) { const r = (1 - i / sh) * 1.5; ctx.fillStyle = r >= 1 ? 'rgba(255,93,77,0.6)' : r >= 0.8 ? 'rgba(255,200,97,0.55)' : 'rgba(125,255,176,0.35)'; ctx.fillRect(sx, sy + i, 8, 1); }
-  for (const [r, t] of [[1.5, '断'], [1, '屈服'], [0.8, '80%'], [0, '0']]) text(ctx, t, sx + 12, Ys(r), C.dim);
+  for (const [r, t] of [[1.5, T('断')], [1, T('屈服')], [0.8, '80%'], [0, '0']]) text(ctx, t, sx + 12, Ys(r), C.dim);
   const worst = fm.structure.worst.r;
   ctx.fillStyle = worst >= 1 ? C.red : worst >= 0.8 ? C.amber : C.white;
   ctx.beginPath(); ctx.moveTo(sx - 2, Ys(worst)); ctx.lineTo(sx - 8, Ys(worst) - 4); ctx.lineTo(sx - 8, Ys(worst) + 4); ctx.closePath(); ctx.fill();
@@ -173,11 +174,11 @@ export function drawFctl(ctx, W, H, fm, geo) {
   const [sxp, syp] = P(fm.controls.roll, fm.controls.pitch);
   ctx.strokeStyle = C.magenta; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(sxp - 6, syp); ctx.lineTo(sxp + 6, syp); ctx.moveTo(sxp, syp - 6); ctx.lineTo(sxp, syp + 6); ctx.stroke();
-  text(ctx, '杆 / 舵面', bx + bs / 2, by + bs + 9, C.dim, 'center');
+  text(ctx, T('杆 / 舵面'), bx + bs / 2, by + bs + 9, C.dim, 'center');
   // pedals
   const py = by + bs + 22;
   ctx.fillStyle = 'rgba(255,255,255,0.1)'; ctx.fillRect(bx, py, bs, 6);
   ctx.fillStyle = C.green; ctx.fillRect(bx + bs / 2 + Math.min(0, fm.act.yaw) * bs / 2, py, Math.abs(fm.act.yaw) * bs / 2, 6);
   ctx.fillStyle = C.magenta; ctx.fillRect(bx + bs / 2 + fm.controls.yaw * (bs / 2 - 1) - 1, py - 2, 2, 10);
-  text(ctx, '脚蹬', bx + bs / 2, py + 15, C.dim, 'center');
+  text(ctx, T('脚蹬'), bx + bs / 2, py + 15, C.dim, 'center');
 }
