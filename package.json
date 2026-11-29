@@ -1,6 +1,6 @@
 {
   "name": "flying-airplane-2",
-  "version": "2.5.3",
+  "version": "2.6.0",
   "description": "A cute low-poly flight game on top of a serious flight-dynamics simulation.",
   "type": "module",
   "main": "src/main.js",

@@ -57,6 +57,23 @@ Measured with `npm run test:flight`:
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
 
+## 2.6 — avionics layer (Tab)
+
+The pro layer is now a pilot's cockpit, not a data dump. Each element answers one question:
+
+| Where | Question | How |
+|---|---|---|
+| FMA (top) | what mode am I in? | the law always; α-LIM / G-LIM / BANK / CHUTE / ENG OUT only while active |
+| Engine strip (bottom-left) | did the thrust follow my lever? | lever (magenta) → N1 / RPM / pedal power (green, chasing a magenta tick) → thrust |
+| MFD page 1 · V-n (`V`) | how much more can I pull? | live point in the V-n envelope (EAS), stall curves amber, G and V_NE limits red, margin in words |
+| MFD page 2 · loads | what is about to break? | top view coloured by load / limit, yielded twist, detached parts ✕, fatigue |
+| MFD page 3 · F/CTL | what are the surfaces doing? | deflection bars on the planform; stick (magenta) vs surfaces (green); law text |
+
+Conventions borrowed from Boeing/Airbus: magenta = commanded, green = actual, amber = caution,
+red = limit; a quiet screen means all is well ("dark cockpit"). The speed tape now shows IAS (≈ EAS);
+TAS is printed under it. The toy layer's throttle bar fills with what the engine is actually giving,
+with a tick where the lever is — spool lag without a word of jargon. Stability numbers moved to the lab (K).
+
 ## 2.5 — aeroelasticity and aeroservoelasticity (settings → 气动弹性)
 
 `aircraft/Aeroelastic.js`: every wing strip is a 2-DOF typical section (bending h, torsion θ about the

@@ -9,7 +9,7 @@ export const CARDS = {
   },
   law_SAS: {
     tag: '飞控', title: '增稳 SAS (stability augmentation)',
-    body: '杆直接控制舵面，计算机只叠加<b>角速度阻尼</b>。阻尼能压住振荡，但<b>治不了静不稳定</b>：不稳定的飞机仍会发散，只是慢一点。看左下角：杆量和舵面不再一致——差值就是阻尼器。',
+    body: '杆直接控制舵面，计算机只叠加<b>角速度阻尼</b>。阻尼能压住振荡，但<b>治不了静不稳定</b>：不稳定的飞机仍会发散，只是慢一点。按 V 翻到右下角的「飞控」页：品红十字（你的杆）和绿点（舵面）不再重合，差值就是阻尼器。',
   },
   law_DIRECT: {
     tag: '飞控', title: '直接法则 DIRECT law',
@@ -17,7 +17,7 @@ export const CARDS = {
   },
   x29: {
     tag: '机型', title: 'X-29：只有电脑能飞的飞机',
-    body: '<b>前掠翼 (forward-swept wing)</b> + <b>全动鸭翼 (canard)</b>。重心在<b>中性点 (neutral point)</b> 后约 0.8 m（≈ −35% MAC），开环<b>倍幅时间 (time to double)</b> 约 0.4 s——NASA 测得的人类可控极限约 1/3 s。看左下角：你不动杆，鸭翼也在不停地动。按 <b>K</b> 打开稳定性实验室，按 <b>L</b> 切到 SAS / DIRECT 试试。',
+    body: '<b>前掠翼 (forward-swept wing)</b> + <b>全动鸭翼 (canard)</b>。重心在<b>中性点 (neutral point)</b> 后约 0.8 m（≈ −35% MAC），开环<b>倍幅时间 (time to double)</b> 约 0.4 s——NASA 测得的人类可控极限约 1/3 s。按 V 翻到右下角的「飞控」页：你不动杆，鸭翼也在不停地动。按 <b>K</b> 打开稳定性实验室，按 <b>L</b> 切到 SAS / DIRECT 试试。',
   },
   fsw: {
     tag: '气动', title: '前掠翼为什么先从翼根失速',
@@ -53,7 +53,7 @@ export const CARDS = {
   },
   transonic: {
     tag: '气动', title: '跨音速 Transonic',
-    body: '局部气流超音速，出现<b>激波 (shock wave)</b>：<b>波阻 (wave drag)</b> 按 (M − M_crit)⁴ 急增，<b>气动中心 (aerodynamic center)</b> 从 25% 弦长后移向 50%，飞机变得更稳定——看右下角静稳定裕度在变大。',
+    body: '局部气流超音速，出现<b>激波 (shock wave)</b>：<b>波阻 (wave drag)</b> 按 (M − M_crit)⁴ 急增，<b>气动中心 (aerodynamic center)</b> 从 25% 弦长后移向 50%，飞机变得更稳定——看按 K 打开实验室，静稳定裕度在变大。',
   },
   groundEffect: {
     tag: '气动', title: '地面效应 Ground effect',
@@ -85,7 +85,7 @@ export const CARDS = {
   },
   reveal: {
     tag: '揭开', title: '其实，这是一个飞行动力学仿真',
-    body: '你刚才飞的每一秒，都是每秒 240 次积分出来的：每块翼面单独算升力和阻力，6 自由度刚体，随高度变化的空气密度，会失速、会散架。左下是<b>飞控计算机</b>，右下是<b>机体特性</b>。试试 <b>F</b> 看受力箭头、<b>K</b> 开稳定性实验室、<b>L</b> 关掉飞控。<b>X-29 已解锁</b>（按 6）。',
+    body: '你刚才飞的每一秒，都是每秒 240 次积分出来的：每块翼面单独算升力和阻力，6 自由度刚体，随高度变化的空气密度，会失速、会散架。左下是<b>发动机</b>（品红 = 你推的杆，绿 = 发动机真正到的转速），右下是<b>多功能显示器</b>，按 V 换页：飞行包线、结构载荷、飞控舵面。试试 <b>F</b> 看受力箭头、<b>K</b> 开稳定性实验室、<b>L</b> 关掉飞控。<b>X-29 已解锁</b>（按 6）。',
   },
   structure: {
     tag: '结构', title: '限制载荷与极限载荷 Limit & ultimate load',

@@ -101,7 +101,7 @@ export class Instruments {
     ctx.strokeStyle = v < vs * 1.1 ? C.red : C.ink; ctx.lineWidth = 1; ctx.stroke();
     this.label(ctx, s.crashed ? '—' : Math.round(v).toString(), x + w / 2 - 6, cy, v < vs * 1.1 ? C.red : C.ink, 'center', '600 20px "IBM Plex Mono", monospace');
     this.label(ctx, 'IAS km/h 空速', x, y - 12, C.dim);
-    this.label(ctx, `GS ${Math.round(s.gs * 3.6)}   M ${s.mach.toFixed(2)}`, x, y + h + 12, C.dim);
+    this.label(ctx, `TAS ${Math.round(s.tas * 3.6)}  M ${s.mach.toFixed(2)}`, x, y + h + 12, C.dim);
     this.label(ctx, `Vs ${Math.round(vs)} @${s.nz.toFixed(1)}g`, x, y + h + 26, C.red);
   }
 
@@ -227,7 +227,7 @@ export class Instruments {
       ctx.beginPath(); ctx.moveTo(x - 3, Y(m.v)); ctx.lineTo(x + w + 3, Y(m.v)); ctx.stroke();
     }
     if (o.ref != null) {
-      ctx.fillStyle = C.cyan;
+      ctx.fillStyle = '#ff73e3';   // magenta = commanded (Boeing/Airbus convention)
       ctx.beginPath(); ctx.moveTo(x + w + 1, Y(o.ref)); ctx.lineTo(x + w + 8, Y(o.ref) - 4); ctx.lineTo(x + w + 8, Y(o.ref) + 4); ctx.closePath(); ctx.fill();
     }
     this.label(ctx, o.title, x + w / 2, y - 10, C.dim, 'center');

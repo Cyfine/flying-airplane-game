@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { Instruments, drawSPlane } from './Instruments.js';
 import { Cards } from './Cards.js';
+import { PAGES, prepCanvas, drawVn, drawStruct, drawFctl, planform } from './Mfd.js';
 import { renderPlaneCards, markSelected } from './planeCards.js';
 
 const _p = new Vector3();
@@ -30,30 +31,24 @@ const TEMPLATE = /* html */ `
 <div class="toasts" id="hToasts"></div>
 <div class="card" id="hCard"></div>
 
-<div class="pnl fcs" id="pFcs">
-  <div class="ph"><span>FLIGHT CONTROL 飞控</span><b id="fLaw" class="law">NORMAL</b></div>
-  <div class="fdesc" id="fDesc"></div>
-  <div class="chips"><i id="fA">α-LIM</i><i id="fG">G-LIM</i><i id="fB">BANK</i><i id="fC">COMPUTER</i><i id="fR">RECOVERY</i><i id="fP">CHUTE</i></div>
-  <div class="axis"><label>pitch 俯仰</label><div class="trk"><i class="s" id="fSp"></i><i class="a" id="fAp"></i></div></div>
-  <div class="axis"><label>roll 滚转</label><div class="trk"><i class="s" id="fSr"></i><i class="a" id="fAr"></i></div></div>
-  <div class="axis"><label>yaw 偏航</label><div class="trk"><i class="s" id="fSy"></i><i class="a" id="fAy"></i></div></div>
-  <div class="legend"><span><i class="s"></i>stick 杆</span><span><i class="a"></i>surface 舵面</span></div>
-  <div class="foot"><kbd>L</kbd> law · <kbd>K</kbd> lab · <kbd>F</kbd> forces<span id="fGkey"> · <kbd>G</kbd> chute</span></div>
+<div class="fma" id="pFma" aria-live="polite"><b id="fmaLaw" class="law normal">NORMAL</b><span id="fmaAct"></span></div>
+
+<div class="pnl eng" id="pEng">
+  <div class="ph"><span>ENG 发动机</span><b id="eKind">—</b></div>
+  <div id="eRows">
+    <div class="erow"><label id="eL1">杆位 lever</label><div class="etrk"><i class="cmd" id="eLev"></i></div><b id="eLevV">—</b></div>
+    <div class="erow"><label id="eL2">N1</label><div class="etrk"><u id="eAbZ"></u><i class="act" id="eN1"></i><em id="eN1c"></em></div><b id="eN1V">—</b></div>
+    <div class="erow"><label>推力 thrust</label><div class="etrk"><i class="thr" id="eThr"></i></div><b id="eThrV">—</b></div>
+  </div>
+  <div class="erow"><label id="eFuelL">燃油 fuel</label><div class="etrk"><i class="fuel" id="eFuel"></i></div><b id="eFuelV">—</b></div>
+  <div class="enote" id="eNote"></div>
 </div>
 
-<div class="pnl air" id="pAir">
-  <div class="ph"><span>AIRFRAME 机体</span><b id="aType">—</b></div>
-  <div class="row"><label>static margin 静稳定裕度</label><b id="aSm">—</b></div>
-  <div class="row"><label id="aSpL">short period 短周期</label><b id="aSp">—</b></div>
-  <div class="row"><label>Ps 剩余功率</label><b id="aPs">—</b></div>
-  <div class="ps"><i id="aPsBar"></i><em></em></div>
-  <div class="row"><label>structure 结构载荷</label><b id="aLd">—</b></div>
-  <div class="ps"><i id="aLdBar"></i><em style="left:66.7%"></em></div>
-  <div class="row" id="aFtR"><label>fatigue 疲劳 (Miner D)</label><b id="aFt">—</b></div>
-  <div class="row"><label>Mach · ρ 密度</label><b id="aM">—</b></div>
-  <div class="row"><label>downwash ε 下洗</label><b id="aEps">—</b></div>
-  <div class="row"><label id="aEngL">thrust 推力</label><b id="aEng">—</b></div>
-  <div class="row dmg" id="aDmg"></div>
+<div class="pnl mfd" id="pMfd">
+  <div class="mtabs" id="mTabs"></div>
+  <canvas id="mfdC"></canvas>
+  <div class="mcap" id="mCap"></div>
+  <div class="foot"><kbd>V</kbd> 换页 · <kbd>L</kbd> 控制律 · <kbd>K</kbd> 实验室 · <kbd>F</kbd> 力矢量<span id="fGkey"> · <kbd>G</kbd> 伞</span></div>
 </div>
 
 <div class="lab" id="lab" hidden>
@@ -89,7 +84,7 @@ const TEMPLATE = /* html */ `
 <div class="pill" id="tPill" aria-hidden="true">
   <span class="v"><b id="tSpd">0</b><small>km/h</small></span>
   <span class="v"><b id="tAlt">0</b><small>m 离地</small></span>
-  <span class="thr"><small id="tThrL">油门</small><span class="trk2"><i id="tThr"></i></span></span>
+  <span class="thr"><small id="tThrL">油门</small><span class="trk2"><i class="g" id="tThrG"></i><i id="tThr"></i></span></span>
 </div>
 <div class="corner">
   <button class="round" id="bInst"><span id="bInstTxt">仪表</span> <kbd>Tab</kbd></button>
@@ -97,12 +92,6 @@ const TEMPLATE = /* html */ `
 </div>
 <div class="bubble" id="tBubble" role="status" aria-live="polite"></div>
 <div class="scan" id="tScan" aria-hidden="true"></div>`;
-
-const bar = (el, v) => {
-  const c = Math.max(-1, Math.min(1, v));
-  el.style.left = `${50 + Math.min(0, c) * 50}%`;
-  el.style.width = `${Math.abs(c) * 50}%`;
-};
 
 export class Hud {
   constructor(root) {
@@ -113,7 +102,7 @@ export class Hud {
       score: $('hScore'), fuel: $('hFuel'), fuelLbl: $('hFuelLbl'), season: $('hSeasonBar'), seasonLbl: $('hSeasonLbl'),
       fpm: $('hFpm'), warn: $('hWarn'), toasts: $('hToasts'), perf: $('hPerf'), start: $('hStart'), go: $('hGo'),
       header: $('header'), planes: $('hPlanes'), lab: $('lab'), labPlot: $('labPlot'),
-      bubble: $('tBubble'), spd: $('tSpd'), alt: $('tAlt'), thr: $('tThr'),
+      bubble: $('tBubble'), spd: $('tSpd'), alt: $('tAlt'), thr: $('tThr'), thrG: $('tThrG'), mfd: $('mfdC'),
     };
     this.instruments = new Instruments($('hudc'));
     this.cards = new Cards($('hCard'));
@@ -125,6 +114,13 @@ export class Hud {
     this.accel = 0;
     this.mode = 'simple';
     this.hintText = ''; this.hintUntil = 0;
+    this.page = 0;
+    this.geo = null; this.geoKey = '';
+    const tabs = $('mTabs');
+    tabs.innerHTML = PAGES.map((p, i) => `<button data-i="${i}">${p.name} <small>${p.en}</small></button>`).join('');
+    tabs.querySelectorAll('button').forEach((b) => b.addEventListener('click', (ev) => { ev.stopPropagation(); this.setPage(Number(b.dataset.i)); }));
+    tabs.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    this.setPage(Number(localStorage.getItem('flying-airplane.mfd') ?? 0) || 0);
     window.addEventListener('resize', () => this.instruments.resize());
     this.instruments.resize();
   }
@@ -167,6 +163,14 @@ export class Hud {
     b.dataset.kind = kind;
     b.classList.toggle('on', !!text);
   }
+
+  setPage(i) {
+    this.page = ((i % PAGES.length) + PAGES.length) % PAGES.length;
+    this.$('mTabs').querySelectorAll('button').forEach((b, j) => b.classList.toggle('sel', j === this.page));
+    try { localStorage.setItem('flying-airplane.mfd', String(this.page)); } catch { /* private mode */ }
+  }
+
+  nextPage() { this.setPage(this.page + 1); }
 
   hint(text, ms = 5000) { this.hintText = text; this.hintUntil = performance.now() + ms; }
 
@@ -244,15 +248,16 @@ export class Hud {
     const sp1 = fm.speeds(1), spn = fm.speeds(Math.max(1, t.g));
     const ground = plane.world.groundHeight(fm.pos.x, fm.pos.z), water = plane.world.waterHeight(fm.pos.x, fm.pos.z);
     const wingAlpha = Math.min(...fm.surfaces.filter((s) => s.isWing).map((s) => s.stall - s.incidence));
+    const sig = Math.sqrt(Math.max(0.01, t.rho / 1.225));   // TAS → EAS (≈ IAS): what the wing and the pitot feel
     this.instruments.draw({
       hidden: !document.body.classList.contains('flying') || this.mode !== 'pro',
-      crashed, ias: t.airspeed, gs: t.groundspeed, mach: t.mach, trimSpeed: fm.type.trimSpeed,
-      vs: spn.vs, vs1: sp1.vs, vmd: sp1.vmd, nz: t.g, accel: this.accel, glider: fm.engine.kind === 'none',
+      crashed, ias: t.airspeed * sig, tas: t.airspeed, gs: t.groundspeed, mach: t.mach, trimSpeed: fm.type.trimSpeed,
+      vs: spn.vs * sig, vs1: sp1.vs * sig, vmd: sp1.vmd * sig, nz: t.g, accel: this.accel * sig, glider: fm.engine.kind === 'none',
       alt: fm.pos.y, agl: t.agl, terrain: Math.max(ground, water), overWater: water > ground, vsi: t.vs, airmass: t.airmass, onGround: t.onGround,
       pitch: t.pitch, bank: t.bank, aoa: t.aoa, slip: t.slip,
       alphaStall: wingAlpha, alphaLimit: fm.fcs.alphaMax, fbwActive: fm.fcs.law === 'NORMAL' && fm.fcs.active,
       maxG: fm.type.maxG, nzCmd: fm.fcs.nzCmd,
-      vmax: Math.min(fm.structure.vne / Math.sqrt(Math.max(0.05, t.rho / 1.225)), (fm.type.mmo ?? 9) * t.airspeed / Math.max(0.01, t.mach)),
+      vmax: Math.min(fm.structure.vne, (fm.type.mmo ?? 9) * sig * t.airspeed / Math.max(0.01, t.mach)),
     });
 
     // flight-path marker in the 3D view
@@ -299,67 +304,131 @@ export class Hud {
       e.spd.textContent = Math.round(t.airspeed * 3.6);
       const agl = Math.max(0, t.agl);
       e.alt.textContent = agl < 100 ? Math.round(agl) : Math.round(agl / 10) * 10;
-      e.thr.style.width = `${Math.round(fm.controls.throttle * 100)}%`;
+      e.thr.style.width = `${Math.round(this.engineFraction(fm) * 100)}%`;   // what the engine is actually giving…
+      e.thrG.style.left = `calc(${Math.round(fm.controls.throttle * 100)}% - 1.5px)`;   // …and where you put the lever
       e.thr.classList.toggle('ab', !!t.afterburner);
       this.$('tThrL').textContent = fm.engine.kind === 'human' ? `踏板 · 体力 ${Math.round(fm.fuel)}%` : '油门';
       e.thr.parentElement.parentElement.style.visibility = engineless ? 'hidden' : '';
       return;   // the instrument panels below are hidden: don't spend time on them
     }
-    const $ = this.$, fcs = fm.fcs;
-    const law = $('fLaw');
+    this.updateFma(fm, engineless, crashed);
+    this.updateEngine(fm, t, engineless, crashed);
+    this.updateMfd(fm, t, crashed);
+    this.updateLab(fm);
+  }
+
+  /** 0..1 on the lever's own scale: how far the engine has actually got (spool / rpm / pedal power). */
+  engineFraction(fm) {
+    const e = fm.engine;
+    if (e.kind === 'jet') return fm.spool;
+    if (e.kind === 'prop') return Math.max(0, Math.min(1, (fm.rpm - e.idleRpm) / (e.maxRpm - e.idleRpm)));
+    if (e.kind === 'human') return Math.min(1, (fm.telemetry.thrust * Math.max(1, fm.telemetry.airspeed)) / (e.eta * e.power));
+    return 0;
+  }
+
+  // ---------------------------------------------------------------- avionics: FMA
+  /** Flight-mode annunciator: the law always; everything else only while it is happening. */
+  updateFma(fm, engineless, crashed) {
+    const fcs = fm.fcs, law = this.$('fmaLaw');
     const mode = fcs.recovering ? (fcs.rocking ? 'ROCKING' : 'RECOVERY') : fcs.law;
     law.textContent = mode;
     law.className = 'law ' + (fcs.recovering ? 'recovery' : fcs.law.toLowerCase());
-    $('fDesc').textContent = LAW_TEXT[mode] + (fcs.groundMode ? '（地面：杆 → 俯仰姿态 θ）' : fcs.law !== 'DIRECT' && !fcs.active ? '（地面/低速：直通）' : '');
-    $('fR').classList.toggle('on', fcs.recovering);
-    const hasChute = !!fm.type.spinChute, cs = fm.chute.state, fp = $('fP');
-    fp.style.display = $('fGkey').style.display = hasChute ? '' : 'none';
-    fp.classList.toggle('on', cs === 'deployed');
-    fp.textContent = cs === 'deployed' ? 'CHUTE ▼' : cs === 'torn' ? 'CHUTE ✕ torn' : cs === 'jettisoned' ? 'CHUTE —' : 'CHUTE';
-    $('fA').classList.toggle('on', fcs.protect.alpha);
-    $('fG').classList.toggle('on', fcs.protect.g);
-    $('fB').classList.toggle('on', fcs.protect.bank);
-    $('fC').classList.toggle('on', fcs.active);
-    bar($('fSp'), fm.controls.pitch); bar($('fAp'), fm.act.pitch);
-    bar($('fSr'), fm.controls.roll); bar($('fAr'), fm.act.roll);
-    bar($('fSy'), fm.controls.yaw); bar($('fAy'), fm.act.yaw);
-
-    $('aType').textContent = fm.type.name;
-    const st = fm.stability;
-    if (st) {
-      const sm = $('aSm');
-      sm.textContent = `${(st.margin * 100).toFixed(0)} cm · ${(st.marginMac * 100).toFixed(0)}%`;
-      sm.className = st.margin < 0 ? 'bad' : st.marginMac < 0.05 ? 'warn' : 'ok';
-      const sp = $('aSp');
-      if (st.unstable) { $('aSpL').textContent = 'time to double 倍幅时间'; sp.textContent = `T₂ ${st.t2.toFixed(2)} s`; sp.className = 'bad'; }
-      else if (st.zeta != null && st.roots[0].im !== 0) { $('aSpL').textContent = 'short period 短周期'; sp.textContent = `ζ ${st.zeta.toFixed(2)} · ωn ${st.wn.toFixed(1)}`; sp.className = st.zeta < 0.35 ? 'warn' : 'ok'; }
-      else { $('aSpL').textContent = 'short period 短周期'; sp.textContent = 'overdamped 过阻尼'; sp.className = 'ok'; }
+    const a = [];
+    if (!crashed) {
+      if (fcs.law !== 'DIRECT' && !fcs.active && !fcs.recovering) a.push(['dim', fcs.groundMode ? 'GND θ' : '直通 PASS']);
+      if (fcs.protect.alpha) a.push(['amb', 'α-LIM']);
+      if (fcs.protect.g) a.push(['amb', 'G-LIM']);
+      if (fcs.protect.bank) a.push(['amb', 'BANK']);
+      const cs = fm.chute.state;
+      if (cs === 'deployed') a.push(['amb', 'CHUTE']); else if (cs === 'torn') a.push(['red', 'CHUTE ✕']);
+      if (!engineless && (!fm.engineRunning || (fm.parts.engine && !fm.parts.engine.attached))) a.push(['red', 'ENG OUT']);
+      else if (!engineless && fm.fuel <= 0) a.push(['red', fm.engine.kind === 'human' ? '没力气了' : 'FUEL 0']);
+      const lost = Object.values(fm.parts).filter((p) => !p.attached).length;
+      if (lost) a.push(['red', `部件 ✕${lost}`]);
     }
-    const ps = crashed ? 0 : t.ps;
-    $('aPs').textContent = `${ps >= 0 ? '+' : ''}${ps.toFixed(1)} m/s`;
-    $('aPs').className = ps >= 0 ? 'ok' : 'warn';
-    const psBar = $('aPsBar');
-    bar(psBar, ps / 25);
-    psBar.style.background = ps >= 0 ? '#7dffb0' : '#ffc861';
-    const sw = fm.structure.worst, ld = $('aLd');
-    ld.textContent = `${Math.round(sw.r * 100)}% · ${sw.name || '—'}${fm.structure.mode === 'off' ? ' (损伤关)' : ''}`;
-    ld.className = sw.r > 1 ? 'bad' : sw.r > 0.8 ? 'warn' : 'ok';
-    const lb = $('aLdBar');
-    lb.style.left = '0'; lb.style.width = `${Math.min(100, (sw.r / 1.5) * 100)}%`;
-    lb.style.background = sw.r > 1 ? '#ff6b5b' : sw.r > 0.8 ? '#ffc861' : '#7dffb0';
-    $('aFtR').style.display = fm.structure.mode === 'fatigue' ? '' : 'none';
-    $('aFt').textContent = `${Math.round(fm.structure.maxFatigue * 100)}%`;
-    $('aFt').className = fm.structure.maxFatigue > 0.6 ? 'bad' : fm.structure.maxFatigue > 0.3 ? 'warn' : 'ok';
-    $('aM').textContent = `M ${t.mach.toFixed(2)} · ${t.rho.toFixed(2)} kg/m³`;
-    $('aEps').textContent = `${(t.downwash * DEG).toFixed(1)}°`;
-    $('aEngL').textContent = fm.engine.kind === 'jet' ? 'thrust · N1 推力' : fm.engine.kind === 'prop' ? 'thrust · rpm 推力' : 'thrust 推力';
-    $('aEng').textContent = engineless ? '— glider 滑翔' : `${(t.thrust / 1000).toFixed(1)} kN · ${Math.round(fm.rpm)}${fm.engine.kind === 'jet' ? '%' : ''}${t.afterburner ? ' AB' : ''}`;
-    const lost = Object.values(fm.parts).filter((p) => !p.attached && !crashed).map((p) => p.name);
+    const html = a.map(([k, txt]) => `<i class="${k}">${txt}</i>`).join('');
+    if (html !== this._fmaHtml) { this.$('fmaAct').innerHTML = html; this._fmaHtml = html; }
+  }
+
+  // ---------------------------------------------------------------- avionics: engine strip
+  /** lever (magenta: what you asked for) → spool / rpm (green, chasing it) → thrust (what you get). */
+  updateEngine(fm, t, engineless, crashed) {
+    const $ = this.$, e = fm.engine, thr = fm.controls.throttle;
+    const pct = (el, f) => { el.style.width = `${Math.max(0, Math.min(1, f)) * 100}%`; };
+    $('eRows').style.display = engineless ? 'none' : '';
+    $('eFuelL').parentElement.style.display = engineless ? 'none' : '';
     const eng = fm.parts.engine ? (fm.parts.engine.attached ? Math.round(100 * fm.parts.engine.health / fm.parts.engine.maxHealth) : 0) : 100;
-    const bent = fm.surfaces.filter((s) => s.yield > 0 && fm.parts[s.part].attached).map((s) => `${s.name} bent ${(Math.abs(s.twist) * DEG).toFixed(1)}°`);
-    const shot = fm.surfaces.filter((s) => s.loss > 0).map((s) => `${s.name} −${Math.round(s.loss * 100)}%`);
-    $('aDmg').textContent = crashed ? '' : [eng < 100 ? `engine ${eng}%` : '', !engineless && fm.fuel <= 0 ? 'out of fuel — glide!' : '', ...lost.map((n) => `${n} ✕`), ...bent, ...shot].filter(Boolean).join(' · ');
-    this.updateLab(fm);
+    let note = '';
+    if (engineless) {
+      $('eKind').textContent = '无动力 glider';
+      const sink = -t.vs;
+      note = crashed ? '' : sink > 0.15 ? `滑翔比 glide ≈ ${Math.round(t.airspeed / sink)} : 1` : t.vs > 0.3 ? `在上升气流里 · climbing +${t.vs.toFixed(1)} m/s` : '';
+    } else {
+      $('eKind').textContent = (e.kind === 'jet' ? '涡扇 jet' : e.kind === 'prop' ? '活塞 prop' : '人力 human') + (eng < 100 ? ` · ${eng}%` : '');
+      let act, cmd, maxT, l1, l2, v2;
+      if (e.kind === 'jet') {
+        const ab = !e.noAb, tgt = fm.engineRunning ? Math.max(e.idle, thr) : 0;
+        act = ab ? Math.min(fm.spool, 0.85) / 0.85 : fm.spool; cmd = ab ? Math.min(tgt, 0.85) / 0.85 : tgt;
+        maxT = ab ? e.abThrust : e.dryThrust; l1 = '杆位 lever'; l2 = 'N1 转速';
+        v2 = `${Math.round(act * 100)}%${t.afterburner ? ' AB' : ''}`;
+      } else if (e.kind === 'prop') {
+        act = fm.rpm / e.maxRpm; cmd = fm.engineRunning ? (e.idleRpm + thr * (e.maxRpm - e.idleRpm)) / e.maxRpm : 0;
+        maxT = e.maxThrust; l1 = '油门 throttle'; l2 = 'RPM 转速'; v2 = `${Math.round(fm.rpm)}`;
+      } else {
+        const P = t.thrust * Math.max(1, t.airspeed);
+        act = P / e.power; cmd = thr * e.eta; maxT = e.staticThrust; l1 = '踏板 effort'; l2 = '功率 power'; v2 = `${Math.round(P)} W`;
+      }
+      $('eL1').textContent = l1; $('eL2').textContent = l2;
+      const abGate = e.kind === 'jet' && !e.noAb;       // lever drawn on the N1 scale: MIL power = 100 %, then the reheat gate
+      pct($('eLev'), abGate ? Math.min(thr, 0.85) / 0.85 : thr);
+      $('eLevV').textContent = abGate && thr > 0.85 ? `AB ${Math.round(((thr - 0.85) / 0.15) * 100)}%` : `${Math.round((abGate ? thr / 0.85 : thr) * 100)}%`;
+      $('eLev').classList.toggle('ab', abGate && thr > 0.85);
+      pct($('eN1'), act); $('eN1c').style.left = `calc(${Math.max(0, Math.min(1, cmd)) * 100}% - 1px)`; $('eN1V').textContent = v2;
+      const th = $('eThr'); pct(th, t.thrust / maxT); th.classList.toggle('ab', !!t.afterburner);
+      $('eThrV').textContent = t.thrust >= 10000 ? `${(t.thrust / 1000).toFixed(0)} kN` : t.thrust >= 1000 ? `${(t.thrust / 1000).toFixed(1)} kN` : `${Math.round(t.thrust)} N`;
+      const fu = $('eFuel'); pct(fu, fm.fuel / 100); fu.classList.toggle('low', fm.fuel < 20);
+      $('eFuelV').textContent = `${Math.round(fm.fuel)}%`;
+      if (!crashed && fm.engineRunning && cmd - act > 0.08) note = '↑ 转速在追 · spooling up';
+      else if (!crashed && fm.engineRunning && act - cmd > 0.08) note = '↓ 转速在降 · spooling down';
+    }
+    $('eNote').textContent = note;
+  }
+
+  // ---------------------------------------------------------------- avionics: MFD
+  updateMfd(fm, t, crashed) {
+    const $ = this.$, fcs = fm.fcs;
+    if (this.geoKey !== fm.type.id) { this.geo = planform(fm); this.geoKey = fm.type.id; }
+    $('fGkey').style.display = fm.type.spinChute ? '' : 'none';
+    const { ctx, W, H } = prepCanvas(this.el.mfd);
+    const page = PAGES[this.page].id;
+    let cap = '';
+    if (page === 'airframe') {
+      const sig = Math.sqrt(Math.max(0.01, t.rho / 1.225)), eas = t.airspeed * sig;
+      const vlim = Math.min(fm.structure.vne, (fm.type.mmo ?? 9) * sig * t.airspeed / Math.max(0.01, t.mach));
+      const maxG = fm.type.maxG, minG = fm.type.minG ?? -Math.round(4 * maxG) / 10;
+      const r = drawVn(ctx, W, H, { eas, nz: crashed ? 1 : t.g, nzCmd: fcs.law === 'NORMAL' && fcs.active && !crashed ? fcs.nzCmd : null, vs1: fm.speeds(1).vs * sig, maxG, minG, vlim });
+      const ps = crashed ? 0 : t.ps;
+      cap = crashed ? '—'
+        : r.overspeed ? `<b class="m-bad">超速 overspeed</b> +${Math.round((eas - vlim) * 3.6)} km/h`
+        : r.outside ? '<b class="m-bad">出包线 outside the envelope</b>'
+        : `还能拉 <b class="${r.margin < 0.15 * maxG ? 'm-warn' : 'm-ok'}">+${r.margin.toFixed(1)} g</b> · ${r.stallLimited ? '先失速 stall first' : '先到结构极限 G-limit first'}`;
+      if (!crashed) cap += `<br>剩余功率 Ps <b class="${ps >= 0 ? 'm-ok' : 'm-warn'}">${ps >= 0 ? '+' : ''}${ps.toFixed(0)} m/s</b> · ${ps >= 0 ? '能量在增加' : '在消耗能量'}`;
+    } else if (page === 'struct') {
+      drawStruct(ctx, W, H, fm, this.geo);
+      const st = fm.structure, w = st.worst;
+      const bits = [st.mode === 'off' ? '损伤关：只显示载荷' : `最吃力 <b class="${w.r >= 1 ? 'm-bad' : w.r >= 0.8 ? 'm-warn' : 'm-ok'}">${w.name || '—'} ${Math.round(w.r * 100)}%</b>`];
+      if (st.mode === 'off') bits.push(`最吃力 ${w.name || '—'} ${Math.round(w.r * 100)}%`);
+      if (st.mode === 'fatigue') bits.push(`疲劳 fatigue <b class="${st.maxFatigue > 0.6 ? 'm-bad' : st.maxFatigue > 0.3 ? 'm-warn' : 'm-ok'}">${Math.round(st.maxFatigue * 100)}%</b>`);
+      const lost = Object.values(fm.parts).filter((p) => !p.attached).map((p) => p.name);
+      if (lost.length && !crashed) bits.push(`<b class="m-bad">${lost.join(' ')} ✕</b>`);
+      cap = bits.join(' · ');
+    } else {
+      drawFctl(ctx, W, H, fm, this.geo);
+      const mode = fcs.recovering ? (fcs.rocking ? 'ROCKING' : 'RECOVERY') : fcs.law;
+      const model = { oracle: '上帝视角', nominal: 'A 名义', adaptive: 'B 自适应', indi: 'C INDI' }[fcs.model] ?? fcs.model;
+      cap = `${LAW_TEXT[mode]}${fcs.law === 'NORMAL' ? ` · 模型 ${model}` : ''}`;
+    }
+    if (cap !== this._cap) { $('mCap').innerHTML = cap; this._cap = cap; }
   }
 
   updatePerf(s) {

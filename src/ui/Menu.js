@@ -67,6 +67,7 @@ const TEMPLATE = /* html */ `
         <div class="deep" id="mDeepKeys"><h3>仪表模式里</h3>
           <p><kbd>L</kbd> 飞控法则</p>
           <p><kbd>K</kbd> 稳定性实验室</p>
+          <p><kbd>V</kbd> 多功能显示器换页（机体 · 结构 · 飞控）</p>
           <p><kbd>F</kbd> 受力箭头</p>
           <p><kbd>G</kbd> 反尾旋伞 (X-29)</p>
           <p><kbd>P</kbd> 性能数据</p></div>

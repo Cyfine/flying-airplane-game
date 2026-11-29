@@ -409,7 +409,7 @@ class Game {
       if (this.menu.isOpen) { if (a === 'menu') this.menu.close(); continue; }
       if (a === 'menu' || a === 'help') { this.openMenu(a === 'help' ? 'controls' : 'main'); continue; }
       if (a === 'instruments') { this.toggleInstruments(); continue; }
-      if (['assist', 'lab', 'forces', 'perf', 'chute'].includes(a) && this.settings.get('hud') !== 'pro') {
+      if (['assist', 'lab', 'forces', 'perf', 'chute', 'mfd'].includes(a) && this.settings.get('hud') !== 'pro') {
         if (this.state === 'playing') this.hud.hint('这个在完整仪表里：先按 Tab', 3000);
         continue;
       }
@@ -421,6 +421,7 @@ class Game {
       if (a === 'season') this.seasons.skip();
       if (a === 'assist') this.setLaw(this.plane.fm.fcs.law === 'NORMAL' ? 'SAS' : this.plane.fm.fcs.law === 'SAS' ? 'DIRECT' : 'NORMAL');
       if (a === 'lab') this.hud.toggleLab();
+      if (a === 'mfd') this.hud.nextPage();
       if (a === 'chute' && this.state === 'playing') {
         const r = this.plane.fm.toggleChute();
         if (r === 'none') this.hud.toast('No spin chute on this aircraft · 只有 X-29 装了反尾旋伞', 'info');
