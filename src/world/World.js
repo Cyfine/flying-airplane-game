@@ -1,6 +1,7 @@
 import { Mesh, Vector3, Quaternion, Color } from 'three';
 import { pineGeometry, broadleafGeometry, makeTreeMaterial } from './TreeField.js';
 import { AirMass } from './AirMass.js';
+import { seaIce } from './Water.js';
 import { WORLD } from '../config.js';
 
 const UP = new Vector3(0, 1, 0);
@@ -17,11 +18,15 @@ export class World {
     this.treeMat = [0, 1].map((t) => makeTreeMaterial(seasons.uniforms, t));
     this.brokenTrees = 0;
     this.air = new AirMass(terrain, water, seasons, WORLD.seed);
+    this.here = new Vector3();
   }
 
   windAt(x, y, z, out) { return this.air.windAt(x, y, z, out); }
 
-  get iceFactor() { return this.seasons.uniforms.uIce.value; }
+  /** How frozen the water is at (x, z): winter × latitude. Warm seas never freeze. */
+  iceAt(x, z) { return this.seasons.uniforms.uIce.value * seaIce(x, z); }
+  /** …and where the aircraft is (main keeps `here` on it). */
+  get iceFactor() { return this.iceAt(this.here.x, this.here.z); }
   groundHeight(x, z) { return this.terrain.groundHeight(x, z); }
   groundNormal(x, z, out) { return this.terrain.groundNormal(x, z, out); }
   waterHeight(x, z) { return this.water.heightAt(x, z); }

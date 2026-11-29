@@ -169,12 +169,12 @@ export class AirMass {
       const s = this._scan++ % ((2 * G + 1) ** 2);
       const px = (Math.round(x / step) + (s % (2 * G + 1)) - G) * step, pz = (Math.round(z / step) + Math.floor(s / (2 * G + 1)) - G) * step;
       const node = this.waveNode(Math.round(px / WAVE_CELL), Math.round(pz / WAVE_CELL), wx, wz, speed);
-      if (node.W0 < 3) continue;
+      if (node.W0 < 4.5) continue;                                                     // only a strong wave makes cloud
       const nx = Math.round(px / WAVE_CELL) * WAVE_CELL, nz = Math.round(pz / WAVE_CELL) * WAVE_CELL;
       const cx = nx - (wx / speed) * node.d, cz = nz - (wz / speed) * node.d;          // the crest that makes this wave
-      const id = ikey(Math.round(cx / 3000), Math.round(cz / 3000));
+      const id = ikey(Math.round(cx / 7000), Math.round(cz / 7000));                   // one bank per ridge
       if (this.lens.some((l) => l.id === id)) continue;
-      for (let m = 1; m <= (node.W0 > 5 ? 2 : 1); m++) {
+      for (let m = 1; m <= (node.W0 > 7 ? 2 : 1); m++) {
         this.lens.push({
           id, x: cx + (wx / speed) * node.lam * m, z: cz + (wz / speed) * node.lam * m, y: node.hi + 0.3 * node.A + 260 + 120 * m,
           size: Math.min(1.5, node.W0 / 4) * (m === 1 ? 1 : 0.7), az, W0: node.W0,
@@ -182,7 +182,7 @@ export class AirMass {
       }
     }
     for (const l of this.lens) l.dist = Math.hypot(l.x - x, l.z - z);
-    this.lens = this.lens.filter((l) => l.dist < 24000).sort((a, b) => a.dist - b.dist).slice(0, 40);
+    this.lens = this.lens.filter((l) => l.dist < 24000).sort((a, b) => a.dist - b.dist).slice(0, 24);
     return this.lens;
   }
 

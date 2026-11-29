@@ -3,6 +3,7 @@ import {
   BufferAttribute, InstancedBufferAttribute, Matrix4, Quaternion, Vector3, DynamicDrawUsage,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { SEASONAL_GLSL, EVERGREEN } from './Seasons.js';
 
 /** Tag each vertex: 0 = trunk, 1 = foliage. The shader colours by tag + season. */
 function tagged(geo, tag) {
@@ -51,22 +52,28 @@ export function makeTreeMaterial(seasonUniforms, type) {
         #endif
         uniform vec3 uLeafA, uLeafB, uPine, uTrunk, uSnow;
         uniform float uSnowCover;
-        flat varying vec3 vTreeColor;`)
+        flat varying vec3 vTreeColor;
+        ${SEASONAL_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        #if IS_PINE == 1
-        vec3 leaf = uPine * (0.85 + 0.3 * aRand);
+        #ifdef USE_INSTANCING
+        float ssn = seasonal((modelMatrix * instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xz);     // trees in the warm south stay green
         #else
-        vec3 leaf = mix(uLeafA, uLeafB, step(0.55, aRand)) * (0.88 + 0.24 * fract(aRand * 7.31));
+        float ssn = seasonal(modelMatrix[3].xz);
+        #endif
+        #if IS_PINE == 1
+        vec3 leaf = mix(${EVERGREEN.pine}, uPine, ssn) * (0.85 + 0.3 * aRand);
+        #else
+        vec3 leaf = mix(mix(${EVERGREEN.leafA}, uLeafA, ssn), mix(${EVERGREEN.leafB}, uLeafB, ssn), step(0.55, aRand)) * (0.88 + 0.24 * fract(aRand * 7.31));
         #endif
         vec3 col = aPart < 0.5 ? uTrunk : leaf;
-        float snowy = uSnowCover * smoothstep(0.2, 0.6, normal.y) * step(0.5, aPart);
+        float snowy = uSnowCover * ssn * smoothstep(0.2, 0.6, normal.y) * step(0.5, aPart);
         vTreeColor = mix(col, uSnow, snowy * 0.85);`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', '#include <common>\nflat varying vec3 vTreeColor;')
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( vTreeColor, opacity );');
     shader.uniforms.aRand = { value: material.userData.rand ?? 0.5 };  // used by non-instanced (falling) trees
   };
-  material.customProgramCacheKey = () => 'tree' + type;
+  material.customProgramCacheKey = () => 'tree2' + type;
   return material;
 }
 

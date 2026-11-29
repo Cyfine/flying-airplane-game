@@ -11,5 +11,5 @@ self.onmessage = (e) => {
     return;
   }
   const d = buildChunk(e.data);
-  self.postMessage(d, [d.positions.buffer, d.normals.buffer, d.heights.buffer, d.biomeA.buffer, d.biomeB.buffer, d.trees.buffer]);
+  self.postMessage(d, [d.positions.buffer, d.normals.buffer, d.heights.buffer, d.biomeA.buffer, d.biomeB.buffer, d.index.buffer, d.trees.buffer]);
 };

@@ -11,7 +11,7 @@ export const WORLD = Object.freeze({
   unloadRadius: 6,
   waterLevel: 0,
   maxTreesPerChunk: 260,
-  fogDensity: 0.00008,     // exp² haze: mountains fade out around 20–25 km
+  fogDensity: 0.00007,     // haze extinction per metre at sea level (it thins with height: world/Haze.js)
 });
 
 export const PHYSICS = Object.freeze({

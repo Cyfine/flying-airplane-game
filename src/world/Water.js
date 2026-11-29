@@ -1,46 +1,57 @@
 import { BufferGeometry, BufferAttribute, Mesh, ShaderMaterial, Vector2, Vector4, Color, Group, CircleGeometry } from 'three';
-import { SKY_GLSL } from './Seasons.js';
+import { SKY_GLSL, SEASONAL_GLSL, EVERGREEN, seasonal } from './Seasons.js';
+import { HAZE_GLSL } from './Haze.js';
 import { WORLD } from '../config.js';
 
-// Wave set: [dirX, dirZ, wavelength m, amplitude m, steepness]. Mirrored exactly in GLSL and JS.
-const WAVES = [
-  [1.0, 0.3, 62, 0.55, 0.55],
-  [-0.4, 1.0, 37, 0.32, 0.6],
-  [0.75, -0.65, 21, 0.18, 0.7],
-  [-0.9, -0.35, 11, 0.08, 0.7],
+/**
+ * The sea is a wind sea: every wave runs within ±70° of one direction, the way waves under a
+ * steady wind do (crossing trains of equal waves draw a chequerboard no ocean has).
+ * [heading offset °, wavelength m, amplitude m, steepness]. The first GEO waves move the surface
+ * (mirrored exactly in JS for buoyancy); the rest are wavelets that only shade it.
+ */
+const WIND_DEG = 17;
+const SPECTRUM = [
+  [-6, 62, 0.55, 0.55], [19, 37, 0.32, 0.6], [-27, 21, 0.18, 0.7], [38, 11, 0.08, 0.7],
+  [52, 27, 0.2, 0], [-44, 16, 0.12, 0], [9, 8.3, 0.06, 0], [-61, 6.1, 0.045, 0], [71, 4.4, 0.03, 0], [-17, 3.1, 0.022, 0],
 ];
-for (const w of WAVES) { const l = Math.hypot(w[0], w[1]); w[0] /= l; w[1] /= l; }
+const GEO = 4;
+// [dirX, dirZ, wavelength m, amplitude m, steepness]
+const WAVES = SPECTRUM.map(([deg, len, amp, q]) => { const a = (WIND_DEG + deg) * Math.PI / 180; return [Math.cos(a), Math.sin(a), len, amp, q]; });
 const MAX_RIPPLES = 16;
+
+/** How much of winter's ice forms at (x, z): all of it at home and north, none in the warm south. */
+export const seaIce = seasonal;
 
 const WAVE_GLSL = /* glsl */ `
 uniform float uTime;
 uniform float uWaves;
 uniform float uIce;
 uniform vec4 uRipples[${MAX_RIPPLES}];
+const int NG = ${GEO};
 const int NW = ${WAVES.length};
 const vec4 W_DIR_LEN[NW] = vec4[NW](${WAVES.map((w) => `vec4(${w[0].toFixed(4)}, ${w[1].toFixed(4)}, ${w[2].toFixed(2)}, ${w[3].toFixed(3)})`).join(', ')});
 const float W_Q[NW] = float[NW](${WAVES.map((w) => w[4].toFixed(2)).join(', ')});
 
-// Gerstner displacement (xz pinch + y) and analytic height gradient.
-vec3 gerstner(vec2 p, out vec2 grad) {
+${SEASONAL_GLSL}
+// how frozen the water is here (season × latitude)
+float iceAt(vec2 p) { return uIce * seasonal(p); }
+
+// Gerstner displacement (xz pinch + y) of the waves that move the surface.
+vec3 gerstner(vec2 p, float amp) {
   vec3 d = vec3(0.0);
-  grad = vec2(0.0);
-  float amp = uWaves * (1.0 - uIce);
-  for (int i = 0; i < NW; i++) {
+  for (int i = 0; i < NG; i++) {
     vec2 dir = W_DIR_LEN[i].xy;
     float k = 6.2831853 / W_DIR_LEN[i].z;
     float a = W_DIR_LEN[i].w * amp;
-    float c = sqrt(9.81 / k);
-    float f = k * (dot(dir, p) - c * uTime);
+    float f = k * (dot(dir, p) - sqrt(9.81 / k) * uTime);
     d.xz += W_Q[i] * a * dir * cos(f);
     d.y += a * sin(f);
-    grad += a * k * dir * cos(f);
   }
   return d;
 }
 
 // Expanding ring ripples from splashes and the low-flying wake.
-float ripples(vec2 p, out float crest) {
+float ripples(vec2 p, float open, out float crest) {
   float h = 0.0;
   crest = 0.0;
   for (int i = 0; i < ${MAX_RIPPLES}; i++) {
@@ -50,7 +61,7 @@ float ripples(vec2 p, out float crest) {
     float dist = length(p - r.xy);
     float front = age * 7.0;
     float x = dist - front;
-    float env = exp(-x * x / (3.0 + age * 3.0)) * exp(-age * 0.6) * r.w * (1.0 - uIce);
+    float env = exp(-x * x / (3.0 + age * 3.0)) * exp(-age * 0.6) * r.w * open;
     h += env * sin(x * 1.1);
     crest += env * smoothstep(0.3, 1.0, sin(x * 1.1));
   }
@@ -79,6 +90,7 @@ export class Water {
       uResolution: { value: new Vector2(1, 1) },
       uNear: { value: 1 }, uFar: { value: 10000 },
       uFogColor: { value: new Color() }, uFogDensity: { value: WORLD.fogDensity },
+      uDepthTrust: { value: 1e9 },      // beyond this distance the depth buffer cannot tell how deep the water is
     };
     this.material = this.makeMaterial({ ...shared, uWaves: seasonUniforms.uWaves });
     this.lakeMaterial = this.makeMaterial({ ...shared, uWaves: this.lakeWaves });
@@ -97,9 +109,9 @@ export class Water {
         varying float vViewDist;
         void main() {
           vec3 wp = (modelMatrix * vec4(position, 1.0)).xyz;
-          vec2 g; float crest;
-          vec3 d = gerstner(wp.xz, g);
-          d.y += ripples(wp.xz, crest);
+          float open = 1.0 - iceAt(wp.xz), crest;
+          vec3 d = gerstner(wp.xz, uWaves * open);
+          d.y += ripples(wp.xz, open, crest);
           float fade = 1.0 - smoothstep(300.0, 900.0, length(wp.xz - cameraPosition.xz));
           wp += d * fade;
           vWorld = wp;
@@ -111,82 +123,131 @@ export class Water {
         #include <packing>
         ${WAVE_GLSL}
         ${SKY_GLSL}
+        ${HAZE_GLSL}
         uniform vec3 uDeep, uShallow, uFogColor;
-        uniform float uFogDensity, uNear, uFar;
+        uniform float uFogDensity, uNear, uFar, uDepthTrust;
         uniform sampler2D tScene, tDepth;
         uniform vec2 uResolution;
         varying vec3 vWorld;
         varying float vViewDist;
 
-        float hash(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 45758.5453); }
-        float vnoise(vec2 p) {
-          vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
-          return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+        // integer hash: the same quality 60 km from home as at the pier (sin-hashes fall apart out there)
+        float hash(vec2 p) {
+          uvec2 q = uvec2(ivec2(floor(p))) * uvec2(1597334673u, 3812015801u);
+          uint n = (q.x ^ q.y) * 1597334673u;
+          return float(n >> 8) * (1.0 / 16777215.0);
         }
+        // smooth value noise and its gradient: .x value 0..1, .yz d/dx, d/dy
+        vec3 noised(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          vec2 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0), du = 30.0 * f * f * (f * (f - 2.0) + 1.0);
+          float a = hash(i), b = hash(i + vec2(1.0, 0.0)), c = hash(i + vec2(0.0, 1.0)), d = hash(i + vec2(1.0, 1.0));
+          return vec3(a + (b - a) * u.x + (c - a) * u.y + (a - b - c + d) * u.x * u.y, du * vec2(b - a + (a - b - c + d) * u.y, c - a + (a - b - c + d) * u.x));
+        }
+        float vnoise(vec2 p) { return noised(p).x; }
+        const mat2 TURN = mat2(0.8, 0.6, -0.6, 0.8);
         float sceneDist(vec2 uv) {
           return -perspectiveDepthToViewZ(texture2D(tDepth, uv).x, uNear, uFar);
         }
 
         void main() {
-          vec2 grad; float crest;
-          gerstner(vWorld.xz, grad);
+          vec2 P = vWorld.xz;
+          // how many metres of water this pixel covers: nothing finer than that may be drawn as a wave
+          float fp = max(length(dFdx(P)), length(dFdy(P)));
+          float camDist = length(cameraPosition - vWorld);
+
+          // regional ice, broken into floes along its edge
+          float iceBase = iceAt(P);
+          float gIce = iceBase <= 0.001 ? 0.0 : smoothstep(0.25, 0.5, iceBase + (vnoise(P / 190.0) - 0.5) * 0.4 * (1.0 - smoothstep(0.9, 1.0, iceBase)));
+          float open = 1.0 - gIce;
+
+          // gusts: the wind never blows evenly, so the sea is rougher in patches hundreds of metres wide
+          float gust = 0.5 + 0.7 * vnoise(P / 430.0 + uTime * vec2(0.012, 0.004)) + 0.5 * vnoise(TURN * P / 1700.0 - uTime * 0.003);
+          float farMix = smoothstep(300.0, 900.0, camDist);                   // (the waves that move the mesh keep their true size near the camera)
+          vec2 bend = 14.0 * (vec2(vnoise(P / 210.0 + 3.7), vnoise(TURN * P / 210.0 - 8.1)) - 0.5);   // crests are never ruler-straight
+
+          vec2 grad = vec2(0.0);
+          float lost = 0.0;                                                    // slope variance of the waves too fine to draw
+          for (int i = 0; i < NW; i++) {
+            vec2 dir = W_DIR_LEN[i].xy;
+            float len = W_DIR_LEN[i].z, k = 6.2831853 / len;
+            bool geo = i < NG;
+            float sl = W_DIR_LEN[i].w * k * uWaves * open * (geo ? mix(1.0, gust, farMix) : gust);
+            float keep = 1.0 - smoothstep(0.18, 0.5, fp / len);
+            float f = k * (dot(dir, P + bend * (geo ? farMix : 1.0)) - sqrt(9.81 / k) * uTime);
+            grad += keep * sl * dir * cos(f);
+            lost += (1.0 - keep * keep) * sl * sl * 0.5;
+          }
           // ripple gradient by central differences
-          crest = 0.0;
-          if (vViewDist < 700.0 && uIce < 0.99) {
+          float crest = 0.0;
+          if (vViewDist < 700.0 && open > 0.01) {
             float e = 0.6, c0, c1;
-            float rx = ripples(vWorld.xz + vec2(e, 0.0), c0) - ripples(vWorld.xz - vec2(e, 0.0), c1);
-            float rz = ripples(vWorld.xz + vec2(0.0, e), c0) - ripples(vWorld.xz - vec2(0.0, e), c1);
-            ripples(vWorld.xz, crest);
+            float rx = ripples(P + vec2(e, 0.0), open, c0) - ripples(P - vec2(e, 0.0), open, c1);
+            float rz = ripples(P + vec2(0.0, e), open, c0) - ripples(P - vec2(0.0, e), open, c1);
+            ripples(P, open, crest);
             grad += vec2(rx, rz) / (2.0 * e);
           }
-          // high-frequency detail, faded with distance to avoid shimmer
-          float detail = (1.0 - smoothstep(60.0, 500.0, vViewDist)) * (1.0 - uIce);
-          vec2 q = vWorld.xz * 0.35 + vec2(uTime * 0.6, uTime * 0.4);
-          grad += detail * 0.18 * (vec2(vnoise(q), vnoise(q + 19.1)) - 0.5);
+          // capillary detail, as long as a pixel is smaller than it
+          float detail = (1.0 - smoothstep(0.35, 1.4, fp)) * open * gust;
+          if (detail > 0.0) {
+            vec2 q = P * 0.35 + vec2(uTime * 0.6, uTime * 0.4);
+            grad += detail * (0.05 * noised(q).yz + 0.035 * noised(TURN * q * 2.3 - uTime * 0.5).yz);
+          }
+          lost += (1.0 - smoothstep(0.35, 1.4, fp) > 0.0 ? 0.0 : 1.0) * 0.0015 * open * gust * gust;
           vec3 N = normalize(vec3(-grad.x, 1.0, -grad.y));
 
           vec3 V = normalize(cameraPosition - vWorld);
-          float NdV = max(dot(N, V), 0.0);
+          float sigma = sqrt(lost);                                            // rms slope hidden inside the pixel
+          float NdV = max(max(dot(N, V), 0.0), 1.4 * sigma);                  // a rough sea never becomes a perfect mirror at the horizon
           float fres = 0.02 + 0.98 * pow(1.0 - NdV, 5.0);
           vec3 R = reflect(-V, N); R.y = abs(R.y);
-          vec3 refl = skyColor(R);
+          vec3 refl = skyColor(normalize(R + vec3(0.0, 1.6 * sigma, 0.0)));    // and what it mirrors is sky from a little higher up
 
           // Refraction: look up what's behind the surface, distorted by the normal.
           vec2 suv = gl_FragCoord.xy / uResolution;
           float thick0 = max(sceneDist(suv) - vViewDist, 0.0);
-          vec2 ruv = suv + N.xz * 0.04 * clamp(thick0 / 6.0, 0.0, 1.0) * (1.0 - uIce);
+          vec2 ruv = suv + N.xz * 0.04 * clamp(thick0 / 6.0, 0.0, 1.0) * open;
           float thick = sceneDist(ruv) - vViewDist;
           if (thick < 0.0) { ruv = suv; thick = thick0; }
           vec3 refr = texture2D(tScene, ruv).rgb;
+          float blind = smoothstep(0.5 * uDepthTrust, uDepthTrust, vViewDist);
+          thick = mix(thick, 40.0, blind);
 
           // Beer–Lambert absorption: red dies first, so deep water turns blue-green.
           vec3 absorb = exp(-vec3(0.45, 0.12, 0.08) * thick * 0.55);
-          vec3 scatter = mix(uShallow, uDeep, 1.0 - exp(-thick * 0.08));
+          float ssn = seasonal(P);                                             // the warm south keeps its summer sea
+          vec3 scatter = mix(mix(${EVERGREEN.waterShallow}, uShallow, ssn), mix(${EVERGREEN.waterDeep}, uDeep, ssn), 1.0 - exp(-thick * 0.08));
           vec3 col = refr * absorb + scatter * (1.0 - absorb) * 0.9;
+          col *= 1.0 + 0.1 * (gust - 1.1) * smoothstep(1.0, 6.0, fp) * open;   // from high up the gust patches read as lighter and darker water
 
-          // Shore foam + ripple crests.
-          float n = vnoise(vWorld.xz * 0.5 + uTime * 0.3) * 0.6 + vnoise(vWorld.xz * 1.7 - uTime * 0.2) * 0.4;
-          float foam = smoothstep(1.6, 0.0, thick) * smoothstep(0.35, 0.7, n + 0.25 * sin(uTime * 1.5 - thick * 3.0));
+          // Shore foam + ripple crests. Far away the lace of foam blurs into a pale surf line.
+          float n = vnoise(P * 0.5 + uTime * 0.3) * 0.6 + vnoise(TURN * P * 1.7 - uTime * 0.2) * 0.4;
+          float lace = smoothstep(0.35, 0.7, n + 0.25 * sin(uTime * 1.5 - thick * 3.0));
+          float foam = smoothstep(1.6, 0.0, thick) * mix(lace, 0.4, smoothstep(0.8, 3.0, fp)) * (1.0 - blind);
           foam = max(foam, clamp(crest * 1.6, 0.0, 1.0) * smoothstep(0.3, 0.6, n));
-          foam *= (1.0 - uIce);
+          foam *= open;
 
           col = mix(col, refl, fres * (1.0 - foam));
-          float spec = pow(max(dot(R, uSunDir), 0.0), 900.0) * 40.0 + pow(max(dot(R, uSunDir), 0.0), 90.0) * 0.6;
-          col += uSun * spec * (1.0 - foam);
+          // sun glitter: a needle-sharp glint on waves you can see, a broad shimmering path where they are too small to see
+          float RdS = max(dot(R, uSunDir), 0.0);
+          float shin = 1.0 / (4.0 * (0.00028 + lost));
+          float spec = pow(RdS, shin) * 0.044 * shin * mix(1.0, 0.16, smoothstep(0.0, 0.004, lost)) + pow(RdS, 90.0) * 0.6 * (1.0 - smoothstep(0.0, 0.004, lost));
+          col += uSun * spec * (1.0 - foam) * open;
           col = mix(col, vec3(0.92, 0.95, 0.97), foam * 0.85);
 
           // Ice: frozen surface with crack lines and frosty refraction.
-          if (uIce > 0.001) {
-            vec2 cp = vWorld.xz * 0.06;
-            float cracks = smoothstep(0.03, 0.0, abs(vnoise(cp * 3.0) - 0.5)) * 0.5 + smoothstep(0.02, 0.0, abs(vnoise(cp * 9.0 + 7.0) - 0.5)) * 0.3;
+          if (gIce > 0.001) {
+            vec2 cp = P * 0.06;
+            float fine = 1.0 - smoothstep(1.5, 6.0, fp);
+            float cracks = (smoothstep(0.03, 0.0, abs(vnoise(cp * 3.0) - 0.5)) * 0.5 + smoothstep(0.02, 0.0, abs(vnoise(cp * 9.0 + 7.0) - 0.5)) * 0.3) * fine;
             vec3 ice = mix(vec3(0.38, 0.6, 0.74), vec3(0.62, 0.8, 0.9), vnoise(cp * 1.3)) * (1.0 - cracks * 0.45);
             ice = mix(ice, refr * vec3(0.7, 0.85, 0.95), 0.12 * exp(-thick * 0.2));
-            vec3 iceCol = mix(ice, refl, 0.15 + fres * 0.6) + uSun * pow(max(dot(R, uSunDir), 0.0), 300.0) * 6.0;
-            col = mix(col, iceCol, smoothstep(0.0, 1.0, uIce));
+            vec3 Ri = reflect(-V, vec3(0.0, 1.0, 0.0));
+            vec3 iceCol = mix(ice, skyColor(Ri), 0.15 + (0.02 + 0.98 * pow(1.0 - max(V.y, 0.0), 5.0)) * 0.6) + uSun * pow(max(dot(Ri, uSunDir), 0.0), 300.0) * 6.0;
+            col = mix(col, iceCol, gIce);
           }
 
-          float fogF = 1.0 - exp(-uFogDensity * uFogDensity * vViewDist * vViewDist);
-          col = mix(col, uFogColor, fogF);
+          col = mix(col, uFogColor, hazeFactor(uFogDensity, camDist, vWorld.y, cameraPosition.y));
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
@@ -241,13 +302,13 @@ export class Water {
   /** CPU mirror of the GLSL height (vertical part) for buoyancy and splash tests. */
   heightAt(x, z) {
     const u = this.u;
-    const amp = u.uWaves.value * (1 - u.uIce.value);
+    const amp = u.uWaves.value * (1 - u.uIce.value * seaIce(x, z));
     const t = u.uTime.value;
     let h = this.levelFn(x, z);
     if (h !== WORLD.waterLevel) return h + 0.05 * amp * Math.sin(0.5 * x + 0.35 * z - 1.4 * t);   // a lake: ripples, no swell
     if (amp > 0.001) {
-      for (const w of WAVES) {
-        const k = (2 * Math.PI) / w[2];
+      for (let i = 0; i < GEO; i++) {
+        const w = WAVES[i], k = (2 * Math.PI) / w[2];
         h += w[3] * amp * Math.sin(k * (w[0] * x + w[1] * z - Math.sqrt(9.81 / k) * t));
       }
     }
@@ -268,5 +329,7 @@ export class Water {
     this.material.uniforms.uFar.value = camera.far;
     this.material.uniforms.uFogColor.value.copy(fog.color);
     this.material.uniforms.uFogDensity.value = fog.density;
+    // a 24-bit depth buffer is good to ~1 m at this distance; with reversed-Z there is no such limit
+    this.material.uniforms.uDepthTrust.value = this.preciseDepth ? 1e9 : 4100 * Math.sqrt(camera.near);
   }
 }

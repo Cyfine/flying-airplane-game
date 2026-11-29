@@ -16,7 +16,12 @@ export class Sky {
           vDir = normalize(position);
           vec4 p = modelViewMatrix * vec4(position, 1.0);
           gl_Position = projectionMatrix * p;
-          gl_Position.z = gl_Position.w * 0.99999; // pin to far plane
+          // pin to the far plane
+          #ifdef USE_REVERSED_DEPTH_BUFFER
+            gl_Position.z = gl_Position.w * 1e-7;
+          #else
+            gl_Position.z = gl_Position.w * 0.99999;
+          #endif
         }`,
       fragmentShader: /* glsl */ `
         ${SKY_GLSL}

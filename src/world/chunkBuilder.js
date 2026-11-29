@@ -3,7 +3,7 @@
  * one level of detail. Runs inside the worker; the main thread can call it directly as a fallback.
  * Also renders map tiles (same world function, seen from above).
  */
-import { createHeightfield, sampleGrid } from './heightfield.js';
+import { createHeightfield, sampleGrid, diagAD } from './heightfield.js';
 import { renderMap } from './mapRender.js';
 
 let hf = null;
@@ -12,7 +12,8 @@ const world = (seed) => { if (hfSeed !== seed) { hf = createHeightfield(seed); h
 const u8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
 
 export function buildMap({ id, seed, cx, cz, span, res }) {
-  const m = renderMap(world(seed), cx, cz, span, res);
+  world(seed).setPitch(8);
+  const m = renderMap(hf, cx, cz, span, res);
   return { id, map: true, cx, cz, span, res, rgba: m.rgba };
 }
 
@@ -25,6 +26,7 @@ export function buildChunk({ id, lod = 0, cx, cz, size, seg, seed, maxTrees = 0,
   world(seed);
   const row = seg + 1;
   const cell = size / seg;
+  hf.setPitch(cell);
   const ox = cx * size, oz = cz * size;
   const A = hf.attr;
 
@@ -83,6 +85,34 @@ export function buildChunk({ id, lod = 0, cx, cz, size, seg, seed, maxTrees = 0,
   for (let j = 0; j < row; j++) copy(j * row);
   for (let j = 0; j < row; j++) copy(j * row + seg);
 
+  // Triangles: each cell split along its flatter diagonal, then the four skirt strips (wound to face outward).
+  const index = new Uint16Array(seg * seg * 6 + 4 * seg * 6);
+  let o = 0;
+  for (let j = 0; j < seg; j++) {
+    for (let i = 0; i < seg; i++) {
+      const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+      if (diagAD(heights[a], heights[b], heights[c], heights[d])) {
+        index[o++] = a; index[o++] = c; index[o++] = d;
+        index[o++] = a; index[o++] = d; index[o++] = b;
+      } else {
+        index[o++] = a; index[o++] = c; index[o++] = b;
+        index[o++] = b; index[o++] = c; index[o++] = d;
+      }
+    }
+  }
+  const s0 = row * row;
+  const strip = (top, base, flip) => {
+    for (let i = 0; i < seg; i++) {
+      const t0 = top(i), t1 = top(i + 1), b0 = base + i, b1 = base + i + 1;
+      if (flip) { index[o++] = t0; index[o++] = b0; index[o++] = t1; index[o++] = t1; index[o++] = b0; index[o++] = b1; }
+      else { index[o++] = t0; index[o++] = t1; index[o++] = b0; index[o++] = t1; index[o++] = b1; index[o++] = b0; }
+    }
+  };
+  strip((i) => i, s0, false);                          // z- edge
+  strip((i) => seg * row + i, s0 + row, true);         // z+ edge
+  strip((j) => j * row, s0 + 2 * row, true);           // x- edge
+  strip((j) => j * row + seg, s0 + 3 * row, false);    // x+ edge
+
   // Trees on a jittered global grid: deterministic, seamless across chunks. Nearest level only.
   let treeData = new Float32Array(0);
   if (lod === 0 && maxTrees > 0) {
@@ -115,5 +145,5 @@ export function buildChunk({ id, lod = 0, cx, cz, size, seg, seed, maxTrees = 0,
     treeData = new Float32Array(trees.slice(0, treeCount * 7));
   }
 
-  return { id, lod, cx, cz, positions, normals, heights, biomeA, biomeB, trees: treeData, minH, maxH: Math.max(maxH, minH + 1) };
+  return { id, lod, cx, cz, positions, normals, heights, biomeA, biomeB, index, trees: treeData, minH, maxH: Math.max(maxH, minH + 1) };
 }

@@ -1,4 +1,4 @@
-# the Flying airplane · 3.0
+# the Flying airplane · 3.1
 
 A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
 toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
@@ -57,6 +57,28 @@ Measured with `npm run test:flight`:
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
 
+## 3.1 — the naturalness pass
+
+3.0 was richer than 2.x and felt cruder. One cause, six symptoms: **parts of the picture were at
+different levels of abstraction** — organic noise next to shapes drawn with a compass, a painted
+far field next to sub-pixel grain, clouds made of cubes next to a smooth ellipsoid.
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| perfect circles (atolls, craters, lakes, buttes, icebergs) | every feature was a function of plain distance to its centre | `organic()`: distance measured in a randomly stretched, rotated frame and pushed in and out by noise scaled to the feature; an `inward` variant for basins that must stay inside their rim |
+| straight seams between neighbouring towers / reefs | nearest-point Worley: the shape is cut where "nearest" changes | `eachPoint()`: evaluate every feature point in reach and merge (max) |
+| moat-like rivers | level lines of plain noise are all closed loops | rivers = integer level lines of φ = u/P + noise (u across the drainage direction): long valleys that meander and rarely close |
+| glacier next to desert next to home | a hand-picked ring of landforms around home | only home is fixed; temperature runs in latitude bands (cold north → temperate home → hot south, 90 km), each landform says how much it cares about temperature |
+| the tropics freeze and snow over in winter | season uniforms were global | `seasonal(x, z)` (sines only, mirrored in GLSL and JS): ice, snow, autumn colours, petals and snowflakes only where the latitudes have seasons; the south keeps the summer palette |
+| moiré and "little squares" on the sea from altitude | (1) four crossing wave trains of similar size draw a lattice; (2) waves finer than a pixel were still shaded; (3) a 24-bit depth buffer over 2 m…130 km cannot tell the surface from the seabed 20 km out | (1) a wind sea: 4 geometric waves + 6 shading-only wavelets within ±70° of one heading, amplitude modulated by gusts, crests bent by noise; (2) each wave fades out as the pixel footprint (`fwidth` of world xz) approaches its wavelength, and its slope variance goes into the glitter width instead; (3) reversed-Z float depth (`EXT_clip_control`), with a fallback that stops trusting water depth beyond ~6 km |
+| grain from high altitude | flat shading + per-facet colour jitter on facets smaller than a pixel | shading follows on-screen facet size: flat where a facet is ≥ 5 px, smooth normal where it is ≤ 2 px; jitter and strata bands fade with distance; far levels drop detail finer than their mesh (`setPitch`) |
+| flat far field, everything equally sharp | exp² fog thinned to nothing | haze with exponential height falloff integrated along the ray (`world/Haze.js`, replaces three's fog chunks): valleys sink into it, peaks stand clear, climbing clears the view |
+| "flying saucers" | lenticulars drawn as smooth ellipsoid stacks | wave clouds are flat rafts of the same tumbled blocks as the cumulus, far fewer (W₀ ≥ 4.5, one per ridge) |
+| sawtooth ridges and shorelines | every grid cell split along the same diagonal | each cell is split along its flatter diagonal (`diagAD`), same rule in the mesh and in collision |
+
+`node tools/world-fuzz.mjs`: 320k samples at four pitches (no NaN), every lake rim holds water,
+coarse-vs-fine height difference per level.
+
 ## 3.0 — a world worth exploring (`world/worldgen.js`, map key `N`)
 
 The old world was one noise recipe everywhere: statistically the same island at every point.
@@ -73,7 +95,7 @@ distance away; interesting terrain needs global structure. Both, by building coa
 Landforms: archipelago (home, the 2.x terrain), river plains, alpine range, high plateau (1350 m:
 density altitude is finally something you fly in), mesa & canyon (terraced red rock, river at the
 bottom), fjords, karst towers, volcanic isles, sand sea, ocean & atolls, ice cap (shelf cliff, icebergs).
-The ring of cells around home is hand-picked so all of them are within ~13 km; beyond that the climate decides.
+(3.0 hand-picked the ring of cells around home; since 3.1 only home is fixed and the climate decides the rest.)
 
 Landmarks (stamps on top of the blended terrain): stratovolcano with a lava lake or a crater lake,
 horn peak, tower butte, impact crater, tiankeng sinkhole with a slot gorge to fly through, holy
@@ -100,7 +122,7 @@ faces much beyond 60°, so recipes are tuned against it), `node tools/air-check.
 `python3 tools/world-shots.py` / `tools/dive-shot.py` (fly-by and look-down screenshots).
 
 Known limits: rivers are sea-level channels (no flowing mountain rivers); lakes exist only where a
-landmark makes one; winter freezes every sea including tropical lagoons; lee-wave strength is
+landmark makes one; lee-wave strength is
 scaled for play (real ones want 15 m/s of wind); LOD rings pop a little as they refine.
 
 ## 2.6 — avionics layer (Tab)

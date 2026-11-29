@@ -10,6 +10,7 @@ import { Terrain } from './world/Terrain.js';
 import { TreeField } from './world/TreeField.js';
 import { Clouds, Weather, Orbs, Lenticulars, Plumes } from './world/Atmosphere.js';
 import { World } from './world/World.js';
+import { installHaze, hazeLocal } from './world/Haze.js';
 import { Effects } from './fx/Effects.js';
 import { DebrisSystem } from './physics/Debris.js';
 import { Airplane } from './aircraft/Airplane.js';
@@ -32,7 +33,7 @@ const FIXED_DT = 1 / PHYSICS.hz;
 class Game {
   constructor(container) {
     // ---------------------------------------------------------------- renderer
-    this.renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false });
+    this.renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, reversedDepthBuffer: true });   // 2 m … 130 km in one depth buffer needs reversed-Z (used where the browser has EXT_clip_control)
     this.renderer.setPixelRatio(1);
     this.renderer.toneMapping = NoToneMapping;
     this.renderer.shadowMap.enabled = true;
@@ -42,6 +43,7 @@ class Game {
     this.renderer.setClearColor(0x000000, 1);
     container.appendChild(this.renderer.domElement);
     this.pipeline = new Pipeline(this.renderer);
+    this.preciseDepth = this.pipeline.preciseDepth;
 
     this.scene = new Scene();
     this.camera = new PerspectiveCamera(60, 1, 2, 130000);
@@ -49,6 +51,7 @@ class Game {
     // ---------------------------------------------------------------- world
     this.seasons = new Seasons();
     const u = this.seasons.uniforms;
+    installHaze();
     this.scene.fog = new FogExp2(0xffffff, WORLD.fogDensity);
     this.hemi = new HemisphereLight(0xffffff, 0x444444, 1);
     this.sun = new DirectionalLight(0xffffff, 3);
@@ -61,6 +64,7 @@ class Game {
 
     this.sky = new Sky(u);
     this.water = new Water(u);
+    this.water.preciseDepth = this.pipeline.preciseDepth;
     this.water.mesh.layers.set(FX_LAYER);
     const cap = (2 * WORLD.unloadRadius + 1) ** 2 * WORLD.maxTreesPerChunk;
     this.trees = new TreeField(u, cap);
@@ -505,6 +509,7 @@ class Game {
   }
 
   fixedStep(dt) {
+    this.world.here.copy(this.plane.fm.pos);
     this.input.apply(this.plane.fm.input);
     this.plane.fixedUpdate(dt);
     this.debris.step(dt);
@@ -577,6 +582,7 @@ class Game {
     const pm = this.plane.model;
     if (pm.pilot) pm.pilot.visible = !cockpit;
     if (pm.windshield) pm.windshield.visible = !cockpit;
+    this.terrain.pixelAngle.value = 2 * Math.tan(this.camera.fov * Math.PI / 360) / Math.max(1, this.pipeline.resolution.y);
     this.terrain.update(this.camera.position.x, this.camera.position.z, this.plane.fm.telemetry.groundspeed > 100 ? 10 : 6);
     this.trees.updateShadowProxy(focus, this.terrain);
     this.trees.flush();
@@ -607,7 +613,8 @@ class Game {
 
     // lighting follows the season
     this.scene.fog.color.copy(u.uHorizon.value);
-    this.scene.fog.density = u.uFog.value * Math.max(0.2, Math.exp(-Math.max(0, this.camera.position.y - 1200) / 3200));   // thinner haze up high: from 6 km you see 50
+    this.scene.fog.density = u.uFog.value;                                          // sea-level haze; it thins with height by itself (Haze.js)
+    this.scene.fog.local = hazeLocal(u.uFog.value, this.camera.position.y);
     this.hemi.color.copy(u.uHemiSky.value);
     this.hemi.groundColor.copy(u.uHemiGround.value);
     this.hemi.intensity = u.uHemiIntensity.value;

@@ -1,7 +1,7 @@
 """Fly-by screenshots of the world: python3 tools/world-shots.py name:x:z[:alt[:heading_deg[:wait]]] ..."""
 import sys, time, os
 from playwright.sync_api import sync_playwright
-OUT = '/home/claude/cg2/tools/shots/'
+OUT = os.environ.get('OUT', '/home/claude/cg2/tools/shots/')
 W, H = 1100, 620
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path='/usr/bin/google-chrome', headless=True, args=['--no-sandbox', '--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'])
@@ -9,7 +9,7 @@ with sync_playwright() as p:
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.on('console', lambda m: errs.append(m.text) if m.type == 'error' and 'ERR_FAILED' not in m.text else None)
     pg.route('**/fonts.googleapis.com/**', lambda r: r.abort())
-    pg.goto('http://localhost:8790/index.html')
+    pg.goto('http://localhost:' + os.environ.get('PORT', '8790') + '/index.html')
     for i in range(90):
         time.sleep(1)
         if pg.evaluate('() => window.game && window.game.state') == 'ready': break

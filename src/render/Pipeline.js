@@ -1,5 +1,5 @@
 import {
-  WebGLRenderTarget, HalfFloatType, UnsignedByteType, DepthTexture, LinearFilter, NearestFilter,
+  WebGLRenderTarget, HalfFloatType, UnsignedByteType, UnsignedIntType, FloatType, DepthTexture, LinearFilter, NearestFilter,
   ShaderMaterial, Mesh, BufferGeometry, BufferAttribute, OrthographicCamera, Scene, Vector2, AlwaysDepth,
 } from 'three';
 
@@ -30,9 +30,16 @@ export class Pipeline {
     this.maxScale = 1;   // quality preset caps dynamic resolution
     const hdr = { type: HalfFloatType, minFilter: LinearFilter, magFilter: LinearFilter };
     this.rtScene = new WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: true });
-    this.rtScene.depthTexture = new DepthTexture(1, 1);
-    this.rtScene.depthTexture.minFilter = this.rtScene.depthTexture.magFilter = NearestFilter;
+    // Reversed-Z only pays off in a float depth buffer: then a wave 60 km out still sorts correctly against the seabed under it.
+    this.preciseDepth = renderer.capabilities.reversedDepthBuffer === true;
+    const depthTex = () => {
+      const d = new DepthTexture(1, 1, this.preciseDepth ? FloatType : UnsignedIntType);
+      d.minFilter = d.magFilter = NearestFilter;
+      return d;
+    };
+    this.rtScene.depthTexture = depthTex();
     this.rtHdr = new WebGLRenderTarget(1, 1, { ...hdr, depthBuffer: true });
+    this.rtHdr.depthTexture = depthTex();
     this.rtBright = new WebGLRenderTarget(1, 1, hdr);
     this.rtA = new WebGLRenderTarget(1, 1, hdr);
     this.rtB = new WebGLRenderTarget(1, 1, hdr);

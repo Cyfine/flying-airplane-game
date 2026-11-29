@@ -5,6 +5,7 @@ import {
 } from 'three';
 import { mulberry32 } from '../math/noise.js';
 import { GAMEPLAY } from '../config.js';
+import { seasonal } from './Seasons.js';
 
 const _m = new Matrix4(), _q = new Quaternion(), _p = new Vector3(), _s = new Vector3(), _e = new Euler();
 
@@ -69,15 +70,16 @@ export class Clouds {
 }
 
 /**
- * Lenticular clouds: smooth lens stacks that stand still in the wind, one wavelength behind a
- * big ridge. They are the visible crests of the lee wave — fly under their upwind edge to climb.
+ * Wave clouds: where the lee wave behind a big ridge crests, a long flat bank of cloud stands
+ * still in the wind. Built from the same tumbled blocks as the cumulus — a raft of slabs lying
+ * across the wind, not a smooth lens — so it reads as cloud. Fly under its upwind edge to climb.
  */
 export class Lenticulars {
-  constructor(seasonUniforms, max = 14) {
+  constructor(seasonUniforms, max = 5, puffs = 13) {
     this.u = seasonUniforms;
-    this.max = max;
-    this.material = new MeshLambertMaterial({ flatShading: true, transparent: true, opacity: 0.88, emissive: 0x4a4f5c });
-    this.mesh = new InstancedMesh(new IcosahedronGeometry(1, 2), this.material, max * 3);
+    this.max = max; this.puffs = puffs;
+    this.material = new MeshLambertMaterial({ flatShading: true, transparent: true, opacity: 0.9, emissive: 0x3c414d });
+    this.mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), this.material, max * puffs);
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.mesh.count = 0;
@@ -93,9 +95,15 @@ export class Lenticulars {
       seen.add(k);
       const g = Math.min(1, (this.grow.get(k) ?? 0) + dt * 0.25);     // condense in over a few seconds
       this.grow.set(k, g);
-      for (let p = 0; p < 3; p++) {
-        const s = l.size * g * (1 - 0.24 * p);
-        _m.compose(_p.set(l.x, l.y + p * 150 * l.size, l.z), _q.setFromEuler(_e.set(0, Math.PI / 2 - l.az, 0)), _s.set(1250 * s, 95 * l.size * g, 520 * s));
+      const rand = mulberry32((Math.round(l.x) * 73856093) ^ (Math.round(l.z) * 19349663));
+      const yaw = Math.PI / 2 - l.az, c = Math.cos(yaw), sn = Math.sin(yaw);
+      for (let p = 0; p < this.puffs; p++) {
+        const t = ((p + rand()) / this.puffs) * 2 - 1, taper = 1 - 0.55 * t * t;       // −1…1 along the bank, thinner at its ends
+        const along = t * 640 * l.size, across = (rand() - 0.5) * 300 * l.size * taper;
+        const up = ((rand() - 0.35) * 44 + 36 * (1 - t * t)) * l.size;
+        _s.set((150 + 200 * rand()) * taper, 34 + 40 * rand(), (190 + 260 * rand()) * taper).multiplyScalar(l.size * g);
+        _q.setFromEuler(_e.set((rand() - 0.5) * 0.16, yaw + (rand() - 0.5) * 0.7, (rand() - 0.5) * 0.16));
+        _m.compose(_p.set(l.x + c * along + sn * across, l.y + up, l.z - sn * along + c * across), _q, _s);
         this.mesh.setMatrixAt(n++, _m);
       }
     }
@@ -162,14 +170,14 @@ export class Weather {
       uColA: seasonUniforms.uWeatherA, uColB: seasonUniforms.uWeatherB,
       uSunDir: seasonUniforms.uSunDir,
       uTypeA: { value: 0 }, uTypeB: { value: 0 }, uMix: { value: 0 },
-      uCam: { value: new Vector3() }, uBox: { value: 160 },
+      uCam: { value: new Vector3() }, uBox: { value: 160 }, uSeasonal: { value: 1 },
     };
     this.material = new ShaderMaterial({
       uniforms: this.uniforms,
       transparent: true, depthWrite: false, blending: NormalBlending,
       vertexShader: /* glsl */ `
         attribute vec4 aSeed;
-        uniform float uTime, uTypeA, uTypeB, uMix, uBox;
+        uniform float uTime, uTypeA, uTypeB, uMix, uBox, uSeasonal;
         uniform vec3 uCam;
         varying vec2 vUv;
         varying float vAlpha;
@@ -185,7 +193,7 @@ export class Weather {
           // half the particles belong to the outgoing type, half to the incoming one
           bool second = aSeed.w > 0.5;
           float type = second ? uTypeB : uTypeA;
-          float weight = second ? uMix : 1.0 - uMix;
+          float weight = (second ? uMix : 1.0 - uMix) * (type == 1.0 ? 1.0 : uSeasonal);     // rain falls anywhere; petals, leaves and snow need seasons
           vType = type;
           vPick = step(0.5, fract(aSeed.x * 7.31));
           float fall = type == 1.0 ? 26.0 : type == 3.0 ? 1.6 : type == 0.0 ? 2.0 : 2.8;
@@ -241,6 +249,7 @@ export class Weather {
 
   update(camPos, [typeA, typeB, mix]) {
     this.uniforms.uCam.value.copy(camPos);
+    this.uniforms.uSeasonal.value = seasonal(camPos.x, camPos.z);
     this.uniforms.uTypeA.value = typeA;
     this.uniforms.uTypeB.value = typeB;
     this.uniforms.uMix.value = mix;

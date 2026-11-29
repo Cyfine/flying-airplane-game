@@ -5,6 +5,7 @@ import { WORLD } from '../config.js';
 import { createHeightfield, sampleGrid } from './heightfield.js';
 import { buildChunk, buildMap } from './chunkBuilder.js';
 import { TREE_SHAPES } from './TreeField.js';
+import { SEASONAL_GLSL, EVERGREEN, EVERGREEN_SNOWLINE } from './Seasons.js';
 
 /**
  * Levels of detail: the same world function sampled at 8 m, 32 m, 128 m and 512 m.
@@ -20,12 +21,20 @@ export const LODS = [
 
 const lin = (hex) => { const c = new Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
 
-/** Flat-shaded Lambert whose albedo is a per-vertex biome colour driven by season uniforms + landform attributes. */
-function makeTerrainMaterial(u, hole) {
-  const mat = new MeshLambertMaterial({ flatShading: true });
+/**
+ * Lambert whose albedo is a per-vertex biome colour driven by season uniforms + landform attributes.
+ * Flat-shaded, facet by facet: the low-poly look — as long as a facet is big enough on screen to
+ * read as one. The four levels keep facets between a few and a few dozen pixels at any distance;
+ * only from high above the finest level do they shrink below that, and there the shading blends
+ * over to the smooth normal, so the ground looks painted instead of grainy.
+ */
+function makeTerrainMaterial(u, hole, cell, pix) {
+  const mat = new MeshLambertMaterial();
   mat.onBeforeCompile = (shader) => {
     for (const k of ['uGrassA', 'uGrassB', 'uSand', 'uRock', 'uSnow', 'uSnowLine', 'uSnowCover', 'uLeafA', 'uLeafB', 'uPine', 'uTime']) shader.uniforms[k] = u[k];
     shader.uniforms.uHole = hole;
+    shader.uniforms.uCell = { value: cell };
+    shader.uniforms.uPix = pix;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec4 aBiomeA;   // arid, red rock, basalt, lava
@@ -33,66 +42,86 @@ function makeTerrainMaterial(u, hole) {
         uniform vec3 uGrassA, uGrassB, uSand, uRock, uSnow, uLeafA, uLeafB, uPine;
         uniform float uSnowLine, uSnowCover;
         flat varying vec3 vBiome;
+        varying vec3 vBiomeS;
         flat varying float vLava;
         varying vec2 vWxz;
-        float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
+        float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        ${SEASONAL_GLSL}`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vWxz = wp.xz;
-        float j1 = h21(floor(wp.xz / 8.0));
-        float j2 = h21(floor(wp.xz / 8.0) + 17.0);
+        // the warm south has no winter: it keeps the summer palette and a high snow line all year
+        float ssn = seasonal(wp.xz);
+        vec3 gA = mix(${EVERGREEN.grassA}, uGrassA, ssn), gB = mix(${EVERGREEN.grassB}, uGrassB, ssn), cSand = mix(${EVERGREEN.sand}, uSand, ssn), cRock = mix(${EVERGREEN.rock}, uRock, ssn);
+        vec3 lA = mix(${EVERGREEN.leafA}, uLeafA, ssn), lB = mix(${EVERGREEN.leafB}, uLeafB, ssn), cPine = mix(${EVERGREEN.pine}, uPine, ssn);
+        float snowL = mix(${EVERGREEN_SNOWLINE.toFixed(1)}, uSnowLine, ssn), snowC = uSnowCover * ssn;
+        float camDist = distance(wp, cameraPosition);
+        float grain = 1.0 - smoothstep(700.0, 2400.0, camDist);          // facet-to-facet variation, only where the facets are small and near
+        float j1 = mix(0.5, h21(floor(wp.xz / 8.0)), grain);
+        float j2 = mix(0.5, h21(floor(wp.xz / 8.0) + 17.0), grain);
         float slope = 1.0 - normal.y;
         float arid = aBiomeA.x, red = aBiomeA.y, dark = aBiomeA.z;
         float shift = aBiomeB.x * 2800.0 - 700.0, lush = aBiomeB.y, woods = aBiomeB.z;
         float hy = wp.y, hs = hy - shift;
         float icy = smoothstep(-250.0, -550.0, shift);
 
-        vec3 grass = mix(uGrassA, uGrassB, smoothstep(0.25, 0.75, j2)) * (0.92 + 0.16 * j1);
-        grass = mix(grass, uSand * vec3(0.84, 0.8, 0.5), arid * 0.78);                  // dry steppe
+        vec3 grass = mix(gA, gB, smoothstep(0.25, 0.75, j2)) * (0.92 + 0.16 * j1);
+        grass = mix(grass, cSand * vec3(0.84, 0.8, 0.5), arid * 0.78);                  // dry steppe
         grass = mix(grass, grass * vec3(0.5, 0.78, 0.52), lush * 0.65);                  // jungle
         grass = mix(grass, mix(${lin(0x3d3a3e)}, ${lin(0x6a3d2c)}, j2 * 0.55) * (0.8 + 0.4 * j1), dark * smoothstep(40.0, 300.0, hy + j1 * 140.0));   // ash and scoria above the green shore
-        vec3 sand = mix(uSand, uSand * vec3(1.0, 0.84, 0.6), arid);
+        vec3 sand = mix(cSand, cSand * vec3(1.0, 0.84, 0.6), arid);
         sand = mix(sand, ${lin(0xc46a3a)} * (0.85 + 0.3 * j2), red * 0.8);
         sand = mix(sand, ${lin(0x34323a)}, dark);
         vec3 c = sand * (0.94 + 0.1 * j1);
         c = mix(c, grass, smoothstep(2.0, 6.5, hy + j1 * 3.0) * (1.0 - smoothstep(0.55, 0.95, arid)));
 
-        vec3 rock = uRock * mix(0.9, 0.7, smoothstep(150.0, 400.0, hs)) * (0.85 + 0.3 * j2);
+        vec3 rock = cRock * mix(0.9, 0.7, smoothstep(150.0, 400.0, hs)) * (0.85 + 0.3 * j2);
         // sandstone strata: rust and brick bands every terrace, a cream layer now and then
-        vec3 strata = mix(${lin(0x9c4a2a)}, ${lin(0xcf7f4f)}, smoothstep(-0.3, 0.6, sin(hy * 0.1366 + j1 * 0.7)));
-        strata = mix(strata, ${lin(0xe6c9a0)}, smoothstep(0.8, 0.97, sin(hy * 0.041 + 1.0)));
+        // (bands thinner than the far meshes can sample fade to their average instead of turning into noise)
+        vec3 strata = mix(${lin(0x9c4a2a)}, ${lin(0xcf7f4f)}, mix(0.5, smoothstep(-0.3, 0.6, sin(hy * 0.1366 + j1 * 0.7)), 1.0 - smoothstep(1500.0, 2600.0, camDist)));
+        strata = mix(strata, ${lin(0xe6c9a0)}, smoothstep(0.8, 0.97, sin(hy * 0.041 + 1.0)) * (1.0 - smoothstep(4000.0, 9000.0, camDist)));
         rock = mix(rock, strata * (0.88 + 0.24 * j2), red);
         rock = mix(rock, ${lin(0x2b292e)} * (0.75 + 0.5 * j2), dark);
         rock = mix(rock, ${lin(0xa9d4ee)} * (0.9 + 0.1 * j1), icy);                      // glacier ice shows blue where it is too steep for snow
         c = mix(c, rock, clamp(smoothstep(0.26, 0.4, slope + j1 * 0.08 - lush * 0.22) + smoothstep(240.0, 360.0, hs + j2 * 40.0) * 0.6, 0.0, 1.0));   // jungle clings to cliffs
 
         // forests seen from afar: the real trees stop at the nearest ring, their colour carries on
-        float far = smoothstep(1500.0, 2700.0, distance(wp.xz, cameraPosition.xz));
-        vec3 canopy = mix(mix(uLeafA, uLeafB, 0.6), uPine, clamp(aBiomeB.w + smoothstep(140.0, 200.0, hs), 0.0, 1.0)) * (0.62 + 0.2 * j1);
+        float far = smoothstep(1500.0, 2700.0, camDist);
+        vec3 canopy = mix(mix(lA, lB, 0.6), cPine, clamp(aBiomeB.w + smoothstep(140.0, 200.0, hs), 0.0, 1.0)) * (0.62 + 0.2 * j1);
         c = mix(c, canopy, far * smoothstep(0.25, 0.7, woods) * 0.85 * step(3.5, hy) * (1.0 - smoothstep(0.14, 0.2, slope)) * (1.0 - smoothstep(380.0, 430.0, hy - shift * 0.8)));
 
-        float line = uSnowLine + shift;
-        float snow = smoothstep(line - 15.0, line + 15.0, hy + j2 * 30.0) * (1.0 - smoothstep(0.42, 0.62, slope - 0.12 * smoothstep(line, line + 500.0, hy)));   // high up, snow sticks to steeper faces
-        snow = max(snow, uSnowCover * (1.0 - smoothstep(700.0, 1400.0, shift)) * smoothstep(0.55, 0.3, slope) * step(1.0, hy));
+        float line = snowL + shift;
+        float snow = smoothstep(line - 15.0, line + 15.0, hy + j2 * 30.0) * (1.0 - smoothstep(0.38, 0.58, slope + (j1 - 0.5) * 0.06 - 0.09 * smoothstep(line, line + 500.0, hy)));   // high up, snow sticks to steeper faces
+        snow = max(snow, snowC * (1.0 - smoothstep(700.0, 1400.0, shift)) * smoothstep(0.55, 0.3, slope) * step(1.0, hy));
         c = mix(c, uSnow * (0.95 + 0.05 * j1), clamp(snow, 0.0, 1.0));
         c *= mix(0.62, 1.0, smoothstep(-6.0, 0.5, hy));     // wet sand / lake bed
         vLava = aBiomeA.w;
-        vBiome = mix(c, vec3(0.02, 0.012, 0.01), vLava);`);
+        vBiome = mix(c, vec3(0.02, 0.012, 0.01), vLava);
+        vBiomeS = vBiome;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         flat varying vec3 vBiome;
+        varying vec3 vBiomeS;
         flat varying float vLava;
         varying vec2 vWxz;
         uniform vec4 uHole;
-        uniform float uTime;`)
+        uniform float uTime, uCell, uPix;`)
       .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
         if (vWxz.x > uHole.x && vWxz.y > uHole.y && vWxz.x < uHole.z && vWxz.y < uHole.w) discard;   // the finer ring draws here
-        vec4 diffuseColor = vec4( vBiome, opacity );`)
+        float viewDist = length(vViewPosition);
+        float facetPx = uCell / (viewDist * uPix);                          // how many pixels wide a facet is here
+        float smoothN = 1.0 - smoothstep(2.0, 5.0, facetPx);
+        // colour: per facet up close; far away it is interpolated, so a snow line is a line and not a saw
+        vec4 diffuseColor = vec4( mix(vBiome, vBiomeS, max(smoothN, smoothstep(1200.0, 3000.0, viewDist))), opacity );`)
+      .replace('#include <normal_fragment_begin>', `
+        float faceDirection = 1.0;
+        vec3 normal = normalize(mix(normalize(cross(dFdx(vViewPosition), dFdy(vViewPosition))), normalize(vNormal), smoothN));
+        vec3 nonPerturbedNormal = normal;`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
         float churn = sin(uTime * 1.1 + vWxz.x * 0.043 + vWxz.y * 0.061) * sin(uTime * 0.7 - vWxz.x * 0.071 + vWxz.y * 0.029);   // slow convection cells, crust and glow
         totalEmissiveRadiance += vec3(5.0, 1.15, 0.12) * vLava * (0.55 + 0.45 * churn);`);
   };
-  mat.customProgramCacheKey = () => 'terrain3';
+  mat.customProgramCacheKey = () => 'terrain6';
   return mat;
 }
 
@@ -112,9 +141,11 @@ export class Terrain {
     this.seg = WORLD.segments;
     this.cell = this.size / this.seg;
     this.heightfield = createHeightfield(seed);
+    /** Radians per rendered pixel (main keeps it current): tells the shader how big a facet looks. */
+    this.pixelAngle = { value: 0.001 };
     this.levels = LODS.map((cfg, lod) => {
       const hole = { value: new Vector4(1, 1, -1, -1) };
-      return { ...cfg, lod, chunks: new Map(), pending: new Map(), hole, material: makeTerrainMaterial(seasonUniforms, hole), index: Terrain.makeIndex(cfg.seg) };
+      return { ...cfg, lod, chunks: new Map(), pending: new Map(), hole, material: makeTerrainMaterial(seasonUniforms, hole, cfg.size / cfg.seg, this.pixelAngle) };
     });
     this.chunks = this.levels[0].chunks;
     this.maxLod = LODS.length - 1;
@@ -139,33 +170,6 @@ export class Terrain {
     this.rr = 0;
     // If no worker answers within 5 s (e.g. a sandbox blocks module workers), build on the main thread.
     this._watchdog = setTimeout(() => { if (this.stats.generated === 0) this.useFallback('timeout'); }, 5000);
-  }
-
-  /** Grid triangles (diagonal b–c, matches sampleGrid) + the four skirt strips, wound to face outward. */
-  static makeIndex(seg) {
-    const row = seg + 1;
-    const idx = new Uint16Array(seg * seg * 6 + 4 * seg * 6);
-    let o = 0;
-    for (let j = 0; j < seg; j++) {
-      for (let i = 0; i < seg; i++) {
-        const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
-        idx[o++] = a; idx[o++] = c; idx[o++] = b;
-        idx[o++] = b; idx[o++] = c; idx[o++] = d;
-      }
-    }
-    const s0 = row * row;
-    const strip = (top, base, flip) => {
-      for (let i = 0; i < seg; i++) {
-        const t0 = top(i), t1 = top(i + 1), b0 = base + i, b1 = base + i + 1;
-        if (flip) { idx[o++] = t0; idx[o++] = b0; idx[o++] = t1; idx[o++] = t1; idx[o++] = b0; idx[o++] = b1; }
-        else { idx[o++] = t0; idx[o++] = t1; idx[o++] = b0; idx[o++] = t1; idx[o++] = b1; idx[o++] = b0; }
-      }
-    };
-    strip((i) => i, s0, false);                          // z- edge
-    strip((i) => seg * row + i, s0 + row, true);         // z+ edge
-    strip((j) => j * row, s0 + 2 * row, true);           // x- edge
-    strip((j) => j * row + seg, s0 + 3 * row, false);    // x+ edge
-    return new BufferAttribute(idx, 1);
   }
 
   get loadedCount() { return this.levels.reduce((a, l) => a + l.chunks.size, 0); }
@@ -290,7 +294,7 @@ export class Terrain {
     geo.setAttribute('normal', new BufferAttribute(d.normals, 3));
     geo.setAttribute('aBiomeA', new BufferAttribute(d.biomeA, 4, true));
     geo.setAttribute('aBiomeB', new BufferAttribute(d.biomeB, 4, true));
-    geo.setIndex(L.index);
+    geo.setIndex(new BufferAttribute(d.index, 1));
     const half = L.size / 2;
     const midY = (d.minH + d.maxH) / 2;
     geo.boundingSphere = new Sphere(new Vector3(half, midY, half), Math.hypot(half, half, (d.maxH - d.minH) / 2 + L.skirt));

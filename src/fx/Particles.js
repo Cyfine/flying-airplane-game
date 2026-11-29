@@ -92,7 +92,7 @@ export class ParticleSystem {
           if (shape < 0.01) discard;
           float scene = -perspectiveDepthToViewZ(texture2D(tDepth, gl_FragCoord.xy / uResolution).x, uNear, uFar);
           float soft = clamp((scene - vViewZ) / uSoft, 0.0, 1.0);
-          float fogF = 1.0 - exp(-uFogDensity * uFogDensity * vViewZ * vViewZ);
+          float fogF = 1.0 - exp(-uFogDensity * vViewZ);      // uFogDensity: haze extinction at the camera's height
           float a = vColor.a * shape * soft;
           #ifdef ADDITIVE
             gl_FragColor = vec4(vColor.rgb * (1.0 - fogF), a);
@@ -147,7 +147,7 @@ export class ParticleSystem {
       this.uniforms.tDepth.value = pipeline.depthTexture;
       this.uniforms.uResolution.value.copy(pipeline.resolution);
     }
-    if (fog) { this.uniforms.uFogColor.value.copy(fog.color); this.uniforms.uFogDensity.value = fog.density; }
+    if (fog) { this.uniforms.uFogColor.value.copy(fog.color); this.uniforms.uFogDensity.value = fog.local ?? fog.density; }
   }
 
   setCamera(camera) {

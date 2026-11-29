@@ -263,8 +263,11 @@ export class Hud {
 
     // flight-path marker in the 3D view
     if (!crashed && t.airspeed > 5 && camName !== 'Cinematic') {
-      _p.copy(fm.vel).normalize().multiplyScalar(200).add(plane.renderPos).project(camera);
-      const vis = _p.z < 1 && Math.abs(_p.x) < 1 && Math.abs(_p.y) < 1;
+      _p.copy(fm.vel).normalize().multiplyScalar(200).add(plane.renderPos);
+      const me = camera.matrixWorldInverse.elements;
+      const ahead = me[2] * _p.x + me[6] * _p.y + me[10] * _p.z + me[14] < 0;      // in front of the camera (view −z)
+      _p.project(camera);
+      const vis = ahead && Math.abs(_p.x) < 1 && Math.abs(_p.y) < 1;
       e.fpm.style.opacity = vis ? 1 : 0;
       e.fpm.style.transform = `translate(${(_p.x * 0.5 + 0.5) * innerWidth}px, ${(-_p.y * 0.5 + 0.5) * innerHeight}px)`;
     } else e.fpm.style.opacity = 0;

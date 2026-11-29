@@ -14,7 +14,7 @@ const TEMPLATE = /* html */ `
       <div class="wmap__side">
         <h3>地貌图鉴 <b id="wCount">0 / 11</b></h3>
         <ul id="wForms"></ul>
-        <p class="wmap__note">世界是无限的：每一块都由同一个函数现算出来，飞多远都有。家附近的一圈是特意安排的，再往外由气候决定。</p>
+        <p class="wmap__note">世界是无限的：每一块都由同一个函数现算出来，飞多远都有。家在温带的海边——往北越来越冷，往南越来越热，地貌跟着气候走。</p>
       </div>
     </div>
   </div>
