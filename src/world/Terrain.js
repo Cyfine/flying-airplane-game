@@ -1,42 +1,98 @@
 import {
-  BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, Sphere, Vector3,
+  BufferGeometry, BufferAttribute, Mesh, MeshLambertMaterial, Sphere, Vector3, Vector4, Color,
 } from 'three';
 import { WORLD } from '../config.js';
 import { createHeightfield, sampleGrid } from './heightfield.js';
-import { buildChunk } from './chunkBuilder.js';
+import { buildChunk, buildMap } from './chunkBuilder.js';
 import { TREE_SHAPES } from './TreeField.js';
 
-/** Flat-shaded Lambert whose albedo is a per-vertex biome colour driven by season uniforms. */
-function makeTerrainMaterial(u) {
+/**
+ * Levels of detail: the same world function sampled at 8 m, 32 m, 128 m and 512 m.
+ * Each coarser ring starts where the finer one is fully loaded (its fragments inside that
+ * square are discarded), so a volcano 60 km away is on screen long before its 8 m chunks exist.
+ */
+export const LODS = [
+  { size: WORLD.chunkSize, seg: WORLD.segments, radius: WORLD.loadRadius, unload: WORLD.unloadRadius, skirt: 24 },
+  { size: 2048, seg: 64, radius: 3, unload: 4, skirt: 80 },
+  { size: 8192, seg: 64, radius: 3, unload: 4, skirt: 240 },
+  { size: 32768, seg: 32, radius: 2, unload: 3, skirt: 700 },
+];
+
+const lin = (hex) => { const c = new Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
+
+/** Flat-shaded Lambert whose albedo is a per-vertex biome colour driven by season uniforms + landform attributes. */
+function makeTerrainMaterial(u, hole) {
   const mat = new MeshLambertMaterial({ flatShading: true });
   mat.onBeforeCompile = (shader) => {
-    for (const k of ['uGrassA', 'uGrassB', 'uSand', 'uRock', 'uSnow', 'uSnowLine', 'uSnowCover']) shader.uniforms[k] = u[k];
+    for (const k of ['uGrassA', 'uGrassB', 'uSand', 'uRock', 'uSnow', 'uSnowLine', 'uSnowCover', 'uLeafA', 'uLeafB', 'uPine', 'uTime']) shader.uniforms[k] = u[k];
+    shader.uniforms.uHole = hole;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', `#include <common>
-        uniform vec3 uGrassA, uGrassB, uSand, uRock, uSnow;
+        attribute vec4 aBiomeA;   // arid, red rock, basalt, lava
+        attribute vec4 aBiomeB;   // snow-line shift, lush, woods, pine share
+        uniform vec3 uGrassA, uGrassB, uSand, uRock, uSnow, uLeafA, uLeafB, uPine;
         uniform float uSnowLine, uSnowCover;
         flat varying vec3 vBiome;
+        flat varying float vLava;
+        varying vec2 vWxz;
         float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vWxz = wp.xz;
         float j1 = h21(floor(wp.xz / 8.0));
         float j2 = h21(floor(wp.xz / 8.0) + 17.0);
         float slope = 1.0 - normal.y;
+        float arid = aBiomeA.x, red = aBiomeA.y, dark = aBiomeA.z;
+        float shift = aBiomeB.x * 2800.0 - 700.0, lush = aBiomeB.y, woods = aBiomeB.z;
+        float hy = wp.y, hs = hy - shift;
+        float icy = smoothstep(-250.0, -550.0, shift);
+
         vec3 grass = mix(uGrassA, uGrassB, smoothstep(0.25, 0.75, j2)) * (0.92 + 0.16 * j1);
-        vec3 c = uSand * (0.94 + 0.1 * j1);
-        c = mix(c, grass, smoothstep(2.0, 6.5, wp.y + j1 * 3.0));
-        c = mix(c, uRock * mix(0.9, 0.7, smoothstep(150.0, 400.0, wp.y)) * (0.85 + 0.3 * j2),
-                clamp(smoothstep(0.26, 0.4, slope + j1 * 0.08) + smoothstep(240.0, 360.0, wp.y + j2 * 40.0) * 0.6, 0.0, 1.0));
-        float snow = smoothstep(uSnowLine - 15.0, uSnowLine + 15.0, wp.y + j2 * 30.0) * (1.0 - smoothstep(0.42, 0.62, slope));
-        snow = max(snow, uSnowCover * smoothstep(0.55, 0.3, slope) * step(1.0, wp.y));
+        grass = mix(grass, uSand * vec3(0.84, 0.8, 0.5), arid * 0.78);                  // dry steppe
+        grass = mix(grass, grass * vec3(0.5, 0.78, 0.52), lush * 0.65);                  // jungle
+        grass = mix(grass, mix(${lin(0x3d3a3e)}, ${lin(0x6a3d2c)}, j2 * 0.55) * (0.8 + 0.4 * j1), dark * smoothstep(40.0, 300.0, hy + j1 * 140.0));   // ash and scoria above the green shore
+        vec3 sand = mix(uSand, uSand * vec3(1.0, 0.84, 0.6), arid);
+        sand = mix(sand, ${lin(0xc46a3a)} * (0.85 + 0.3 * j2), red * 0.8);
+        sand = mix(sand, ${lin(0x34323a)}, dark);
+        vec3 c = sand * (0.94 + 0.1 * j1);
+        c = mix(c, grass, smoothstep(2.0, 6.5, hy + j1 * 3.0) * (1.0 - smoothstep(0.55, 0.95, arid)));
+
+        vec3 rock = uRock * mix(0.9, 0.7, smoothstep(150.0, 400.0, hs)) * (0.85 + 0.3 * j2);
+        // sandstone strata: rust and brick bands every terrace, a cream layer now and then
+        vec3 strata = mix(${lin(0x9c4a2a)}, ${lin(0xcf7f4f)}, smoothstep(-0.3, 0.6, sin(hy * 0.1366 + j1 * 0.7)));
+        strata = mix(strata, ${lin(0xe6c9a0)}, smoothstep(0.8, 0.97, sin(hy * 0.041 + 1.0)));
+        rock = mix(rock, strata * (0.88 + 0.24 * j2), red);
+        rock = mix(rock, ${lin(0x2b292e)} * (0.75 + 0.5 * j2), dark);
+        rock = mix(rock, ${lin(0xa9d4ee)} * (0.9 + 0.1 * j1), icy);                      // glacier ice shows blue where it is too steep for snow
+        c = mix(c, rock, clamp(smoothstep(0.26, 0.4, slope + j1 * 0.08 - lush * 0.22) + smoothstep(240.0, 360.0, hs + j2 * 40.0) * 0.6, 0.0, 1.0));   // jungle clings to cliffs
+
+        // forests seen from afar: the real trees stop at the nearest ring, their colour carries on
+        float far = smoothstep(1500.0, 2700.0, distance(wp.xz, cameraPosition.xz));
+        vec3 canopy = mix(mix(uLeafA, uLeafB, 0.6), uPine, clamp(aBiomeB.w + smoothstep(140.0, 200.0, hs), 0.0, 1.0)) * (0.62 + 0.2 * j1);
+        c = mix(c, canopy, far * smoothstep(0.25, 0.7, woods) * 0.85 * step(3.5, hy) * (1.0 - smoothstep(0.14, 0.2, slope)) * (1.0 - smoothstep(380.0, 430.0, hy - shift * 0.8)));
+
+        float line = uSnowLine + shift;
+        float snow = smoothstep(line - 15.0, line + 15.0, hy + j2 * 30.0) * (1.0 - smoothstep(0.42, 0.62, slope - 0.12 * smoothstep(line, line + 500.0, hy)));   // high up, snow sticks to steeper faces
+        snow = max(snow, uSnowCover * (1.0 - smoothstep(700.0, 1400.0, shift)) * smoothstep(0.55, 0.3, slope) * step(1.0, hy));
         c = mix(c, uSnow * (0.95 + 0.05 * j1), clamp(snow, 0.0, 1.0));
-        c *= mix(0.62, 1.0, smoothstep(-6.0, 0.5, wp.y));     // wet sand / lake bed
-        vBiome = c;`);
+        c *= mix(0.62, 1.0, smoothstep(-6.0, 0.5, hy));     // wet sand / lake bed
+        vLava = aBiomeA.w;
+        vBiome = mix(c, vec3(0.02, 0.012, 0.01), vLava);`);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', '#include <common>\nflat varying vec3 vBiome;')
-      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', 'vec4 diffuseColor = vec4( vBiome, opacity );');
+      .replace('#include <common>', `#include <common>
+        flat varying vec3 vBiome;
+        flat varying float vLava;
+        varying vec2 vWxz;
+        uniform vec4 uHole;
+        uniform float uTime;`)
+      .replace('vec4 diffuseColor = vec4( diffuse, opacity );', `
+        if (vWxz.x > uHole.x && vWxz.y > uHole.y && vWxz.x < uHole.z && vWxz.y < uHole.w) discard;   // the finer ring draws here
+        vec4 diffuseColor = vec4( vBiome, opacity );`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+        float churn = sin(uTime * 1.1 + vWxz.x * 0.043 + vWxz.y * 0.061) * sin(uTime * 0.7 - vWxz.x * 0.071 + vWxz.y * 0.029);   // slow convection cells, crust and glow
+        totalEmissiveRadiance += vec3(5.0, 1.15, 0.12) * vLava * (0.55 + 0.45 * churn);`);
   };
-  mat.customProgramCacheKey = () => 'terrain';
+  mat.customProgramCacheKey = () => 'terrain3';
   return mat;
 }
 
@@ -44,8 +100,8 @@ const key = (cx, cz) => `${cx},${cz}`;
 const _v = new Vector3();
 
 /**
- * Streams terrain chunks around a focus point using a small worker pool.
- * Exposes exact surface queries (same triangulation as the mesh) for physics.
+ * Streams terrain chunks around a focus point using a small worker pool, at four levels of detail.
+ * Exposes exact surface queries (same triangulation as the nearest-level mesh) for physics.
  */
 export class Terrain {
   constructor(scene, seasonUniforms, treeField, seed = WORLD.seed) {
@@ -56,32 +112,24 @@ export class Terrain {
     this.seg = WORLD.segments;
     this.cell = this.size / this.seg;
     this.heightfield = createHeightfield(seed);
-    this.material = makeTerrainMaterial(seasonUniforms);
-    this.chunks = new Map();
-    this.pending = new Map();
+    this.levels = LODS.map((cfg, lod) => {
+      const hole = { value: new Vector4(1, 1, -1, -1) };
+      return { ...cfg, lod, chunks: new Map(), pending: new Map(), hole, material: makeTerrainMaterial(seasonUniforms, hole), index: Terrain.makeIndex(cfg.seg) };
+    });
+    this.chunks = this.levels[0].chunks;
+    this.maxLod = LODS.length - 1;
     this.nextId = 1;
     this.inFlight = 0;
+    this.mapJobs = new Map();
     this.stats = { generated: 0, genMs: 0 };
 
-    const row = this.seg + 1;
-    const idx = new Uint16Array(this.seg * this.seg * 6);
-    let o = 0;
-    for (let j = 0; j < this.seg; j++) {
-      for (let i = 0; i < this.seg; i++) {
-        const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
-        idx[o++] = a; idx[o++] = c; idx[o++] = b;   // diagonal b–c, matches sampleGrid()
-        idx[o++] = b; idx[o++] = c; idx[o++] = d;
-      }
-    }
-    this.index = new BufferAttribute(idx, 1);
-
-    const n = Math.max(1, Math.min(3, (navigator.hardwareConcurrency || 2) - 1));
+    const n = Math.max(1, Math.min(4, (navigator.hardwareConcurrency || 2) - 1));
     this.workers = [];
     this.fallbackQueue = [];
     try {
       for (let i = 0; i < n; i++) {
         const w = new Worker(new URL('./terrain.worker.js', import.meta.url), { type: 'module' });
-        w.onmessage = (e) => this.onChunk(e.data);
+        w.onmessage = (e) => (e.data.map ? this.onMap(e.data) : this.onChunk(e.data));
         w.onerror = () => this.useFallback('worker error');
         this.workers.push(w);
       }
@@ -93,38 +141,115 @@ export class Terrain {
     this._watchdog = setTimeout(() => { if (this.stats.generated === 0) this.useFallback('timeout'); }, 5000);
   }
 
-  get loadedCount() { return this.chunks.size; }
-
-  /** Request chunks nearest-first; drop chunks outside the unload radius. */
-  update(fx, fz, budget = 6) {
-    this.pump();
-    const ccx = Math.floor(fx / this.size), ccz = Math.floor(fz / this.size);
-    const R = WORLD.loadRadius;
-    const wanted = [];
-    for (let dz = -R; dz <= R; dz++) {
-      for (let dx = -R; dx <= R; dx++) {
-        const cx = ccx + dx, cz = ccz + dz, k = key(cx, cz);
-        if (!this.chunks.has(k) && !this.pending.has(k)) wanted.push([dx * dx + dz * dz, cx, cz]);
+  /** Grid triangles (diagonal b–c, matches sampleGrid) + the four skirt strips, wound to face outward. */
+  static makeIndex(seg) {
+    const row = seg + 1;
+    const idx = new Uint16Array(seg * seg * 6 + 4 * seg * 6);
+    let o = 0;
+    for (let j = 0; j < seg; j++) {
+      for (let i = 0; i < seg; i++) {
+        const a = j * row + i, b = a + 1, c = a + row, d = c + 1;
+        idx[o++] = a; idx[o++] = c; idx[o++] = b;
+        idx[o++] = b; idx[o++] = c; idx[o++] = d;
       }
     }
-    wanted.sort((a, b) => a[0] - b[0]);
-    for (const [, cx, cz] of wanted) {
-      if (this.inFlight >= budget) break;
-      this.request(cx, cz);
+    const s0 = row * row;
+    const strip = (top, base, flip) => {
+      for (let i = 0; i < seg; i++) {
+        const t0 = top(i), t1 = top(i + 1), b0 = base + i, b1 = base + i + 1;
+        if (flip) { idx[o++] = t0; idx[o++] = b0; idx[o++] = t1; idx[o++] = t1; idx[o++] = b0; idx[o++] = b1; }
+        else { idx[o++] = t0; idx[o++] = t1; idx[o++] = b0; idx[o++] = t1; idx[o++] = b1; idx[o++] = b0; }
+      }
+    };
+    strip((i) => i, s0, false);                          // z- edge
+    strip((i) => seg * row + i, s0 + row, true);         // z+ edge
+    strip((j) => j * row, s0 + 2 * row, true);           // x- edge
+    strip((j) => j * row + seg, s0 + 3 * row, false);    // x+ edge
+    return new BufferAttribute(idx, 1);
+  }
+
+  get loadedCount() { return this.levels.reduce((a, l) => a + l.chunks.size, 0); }
+
+  /** Request chunks nearest-first across all levels; drop chunks outside the unload radius; move the LOD holes. */
+  update(fx, fz, budget = 6) {
+    this.pump();
+    const wanted = [];
+    for (const L of this.levels) {
+      if (L.lod > this.maxLod) { for (const [k, c] of L.chunks) this.unload(L, k, c); continue; }
+      const ccx = Math.floor(fx / L.size), ccz = Math.floor(fz / L.size);
+      const R = L.radius;
+      for (let dz = -R; dz <= R; dz++) {
+        for (let dx = -R; dx <= R; dx++) {
+          const cx = ccx + dx, cz = ccz + dz, k = key(cx, cz);
+          if (!L.chunks.has(k) && !L.pending.has(k)) wanted.push([dx * dx + dz * dz + L.lod * 2.5, L, cx, cz]);
+        }
+      }
+      for (const [k, c] of L.chunks) {
+        if (Math.abs(c.cx - ccx) > L.unload || Math.abs(c.cz - ccz) > L.unload) this.unload(L, k, c);
+      }
     }
-    const U = WORLD.unloadRadius;
-    for (const [k, c] of this.chunks) {
-      if (Math.abs(c.cx - ccx) > U || Math.abs(c.cz - ccz) > U) this.unload(k, c);
+    if (wanted.length) {
+      wanted.sort((a, b) => a[0] - b[0]);
+      for (const [, L, cx, cz] of wanted) {
+        if (this.inFlight >= budget) break;
+        this.request(L, cx, cz);
+      }
+    }
+    // each level is hidden where the next finer one is completely there
+    for (let l = 1; l < this.levels.length; l++) {
+      const F = this.levels[l - 1], L = this.levels[l];
+      const ccx = Math.floor(fx / F.size), ccz = Math.floor(fz / F.size);
+      let r = -1;
+      for (let ring = 0; ring <= F.radius; ring++) {
+        let ok = true;
+        for (let dz = -ring; dz <= ring && ok; dz++) {
+          for (let dx = -ring; dx <= ring; dx++) {
+            if (Math.max(Math.abs(dx), Math.abs(dz)) !== ring) continue;
+            if (!F.chunks.has(key(ccx + dx, ccz + dz))) { ok = false; break; }
+          }
+        }
+        if (!ok) break;
+        r = ring;
+      }
+      const h = L.hole.value;
+      if (r < 0) h.set(1, 1, -1, -1);
+      else h.set((ccx - r) * F.size, (ccz - r) * F.size, (ccx + r + 1) * F.size, (ccz + r + 1) * F.size);
+      for (const c of L.chunks.values()) {
+        const x0 = c.cx * L.size, z0 = c.cz * L.size;
+        c.mesh.visible = !(x0 >= h.x && z0 >= h.y && x0 + L.size <= h.z && z0 + L.size <= h.w);
+      }
     }
   }
 
-  request(cx, cz) {
-    const id = this.nextId++;
-    this.pending.set(key(cx, cz), { id, t0: performance.now() });
-    this.inFlight++;
-    const job = { id, cx, cz, size: this.size, seg: this.seg, seed: this.seed, maxTrees: WORLD.maxTreesPerChunk };
+  job(L, id, cx, cz) {
+    return { id, lod: L.lod, cx, cz, size: L.size, seg: L.seg, seed: this.seed, skirt: L.skirt, maxTrees: L.lod === 0 ? WORLD.maxTreesPerChunk : 0 };
+  }
+
+  post(job) {
     if (this.fallback) this.fallbackQueue.push(job);
     else this.workers[this.rr++ % this.workers.length].postMessage(job);
+  }
+
+  request(L, cx, cz) {
+    const id = this.nextId++;
+    L.pending.set(key(cx, cz), { id, t0: performance.now() });
+    this.inFlight++;
+    this.post(this.job(L, id, cx, cz));
+  }
+
+  /** Top-down map tile, rendered by a worker from the same world function. */
+  requestMap(cx, cz, span, res) {
+    return new Promise((resolve) => {
+      const id = this.nextId++;
+      this.mapJobs.set(id, resolve);
+      this.post({ map: true, id, seed: this.seed, cx, cz, span, res });
+    });
+  }
+
+  onMap(d) {
+    const done = this.mapJobs.get(d.id);
+    this.mapJobs.delete(d.id);
+    done?.(d);
   }
 
   /** Main-thread generation, one chunk per frame so it never blocks for long. */
@@ -135,22 +260,27 @@ export class Terrain {
     for (const w of this.workers) w.terminate();
     this.workers = [];
     // re-issue everything that was sent to the workers
-    for (const [k, p] of this.pending) {
-      const [cx, cz] = k.split(',').map(Number);
-      this.fallbackQueue.push({ id: p.id, cx, cz, size: this.size, seg: this.seg, seed: this.seed, maxTrees: WORLD.maxTreesPerChunk });
+    for (const L of this.levels) {
+      for (const [k, p] of L.pending) {
+        const [cx, cz] = k.split(',').map(Number);
+        this.fallbackQueue.push(this.job(L, p.id, cx, cz));
+      }
     }
   }
 
   pump() {
     if (!this.fallback || !this.fallbackQueue.length) return;
-    this.onChunk(buildChunk(this.fallbackQueue.shift()));
+    this.fallbackQueue.sort((a, b) => (a.map ? -1 : 0) - (b.map ? -1 : 0) || (a.lod ?? 0) - (b.lod ?? 0));
+    const job = this.fallbackQueue.shift();
+    if (job.map) this.onMap(buildMap(job)); else this.onChunk(buildChunk(job));
   }
 
   onChunk(d) {
     this.inFlight--;
+    const L = this.levels[d.lod];
     const k = key(d.cx, d.cz);
-    const p = this.pending.get(k);
-    this.pending.delete(k);
+    const p = L.pending.get(k);
+    L.pending.delete(k);
     if (!p || p.id !== d.id) return;
     this.stats.generated++;
     this.stats.genMs = performance.now() - p.t0;
@@ -158,13 +288,15 @@ export class Terrain {
     const geo = new BufferGeometry();
     geo.setAttribute('position', new BufferAttribute(d.positions, 3));
     geo.setAttribute('normal', new BufferAttribute(d.normals, 3));
-    geo.setIndex(this.index);
-    const half = this.size / 2;
+    geo.setAttribute('aBiomeA', new BufferAttribute(d.biomeA, 4, true));
+    geo.setAttribute('aBiomeB', new BufferAttribute(d.biomeB, 4, true));
+    geo.setIndex(L.index);
+    const half = L.size / 2;
     const midY = (d.minH + d.maxH) / 2;
-    geo.boundingSphere = new Sphere(new Vector3(half, midY, half), Math.hypot(half, half, (d.maxH - d.minH) / 2));
-    const mesh = new Mesh(geo, this.material);
-    mesh.position.set(d.cx * this.size, 0, d.cz * this.size);
-    mesh.receiveShadow = true;
+    geo.boundingSphere = new Sphere(new Vector3(half, midY, half), Math.hypot(half, half, (d.maxH - d.minH) / 2 + L.skirt));
+    const mesh = new Mesh(geo, L.material);
+    mesh.position.set(d.cx * L.size, 0, d.cz * L.size);
+    mesh.receiveShadow = d.lod === 0;
     mesh.matrixAutoUpdate = false;
     mesh.updateMatrix();
     this.scene.add(mesh);
@@ -180,14 +312,14 @@ export class Terrain {
       };
       if (this.treeField.add(t)) trees.push(t);
     }
-    this.chunks.set(k, { cx: d.cx, cz: d.cz, mesh, heights: d.heights, trees });
+    L.chunks.set(k, { cx: d.cx, cz: d.cz, mesh, heights: d.lod === 0 ? d.heights : null, trees, maxH: d.maxH });
   }
 
-  unload(k, c) {
+  unload(L, k, c) {
     this.scene.remove(c.mesh);
     c.mesh.geometry.dispose();
     for (const t of c.trees) if (t.alive) this.treeField.remove(t);
-    this.chunks.delete(k);
+    L.chunks.delete(k);
   }
 
   /** Exact height of the rendered surface (falls back to the analytic field off-grid). */

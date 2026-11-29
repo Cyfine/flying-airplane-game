@@ -18,12 +18,13 @@ export const DEFAULTS = Object.freeze({
   aeroelastic: false,     // wings bend and twist: divergence, aileron reversal, flutter, ASE       // off | real | fatigue — over-G yields/breaks parts, V_NE flutter, fatigue
   fcsModel: 'indi',       // oracle | nominal | adaptive | indi — what the flight computer believes
   discovered: false,      // has opened the instruments at least once (unlocks the X-29)
+  landforms: '',          // comma-separated ids of the landforms flown over (the map's checklist)
 });
 
 export const QUALITY = Object.freeze({
-  low: { maxScale: 0.6, shadows: false, shadowMap: 1024, pixelRatio: 1 },
-  medium: { maxScale: 0.85, shadows: true, shadowMap: 1024, pixelRatio: 1.25 },
-  high: { maxScale: 1, shadows: true, shadowMap: 2048, pixelRatio: 1.5 },
+  low: { maxScale: 0.6, shadows: false, shadowMap: 1024, pixelRatio: 1, lod: 2 },      // lod: farthest terrain ring (2 ≈ 30 km, 3 ≈ 80 km)
+  medium: { maxScale: 0.85, shadows: true, shadowMap: 1024, pixelRatio: 1.25, lod: 3 },
+  high: { maxScale: 1, shadows: true, shadowMap: 2048, pixelRatio: 1.5, lod: 3 },
 });
 
 export class Settings {
@@ -53,7 +54,7 @@ export class Settings {
   }
 
   reset() {
-    const keep = this.values.discovered;
-    for (const [k, v] of Object.entries(DEFAULTS)) this.set(k, k === 'discovered' ? keep : v);
+    const keep = { discovered: this.values.discovered, landforms: this.values.landforms };
+    for (const [k, v] of Object.entries(DEFAULTS)) this.set(k, k in keep ? keep[k] : v);
   }
 }

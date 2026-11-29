@@ -1,27 +1,54 @@
 /**
- * Pure chunk builder: heights, normals and tree placements for one chunk.
- * Runs inside the worker; the main thread can call it directly as a fallback.
+ * Pure chunk builder: heights, normals, biome attributes and tree placements for one chunk at
+ * one level of detail. Runs inside the worker; the main thread can call it directly as a fallback.
+ * Also renders map tiles (same world function, seen from above).
  */
 import { createHeightfield, sampleGrid } from './heightfield.js';
+import { renderMap } from './mapRender.js';
 
 let hf = null;
 let hfSeed = null;
+const world = (seed) => { if (hfSeed !== seed) { hf = createHeightfield(seed); hfSeed = seed; } return hf; };
+const u8 = (v) => Math.max(0, Math.min(255, Math.round(v * 255)));
 
-export function buildChunk({ id, cx, cz, size, seg, seed, maxTrees }) {
-  if (hfSeed !== seed) { hf = createHeightfield(seed); hfSeed = seed; }
+export function buildMap({ id, seed, cx, cz, span, res }) {
+  const m = renderMap(world(seed), cx, cz, span, res);
+  return { id, map: true, cx, cz, span, res, rgba: m.rgba };
+}
+
+/**
+ * @param job { id, lod, cx, cz, size, seg, seed, maxTrees, skirt }
+ * Vertex layout: (seg+1)² grid vertices, then 4·(seg+1) skirt vertices (z-, z+, x-, x+ edges)
+ * hanging `skirt` metres below the border, so a coarser neighbour never shows a crack.
+ */
+export function buildChunk({ id, lod = 0, cx, cz, size, seg, seed, maxTrees = 0, skirt = 0 }) {
+  world(seed);
   const row = seg + 1;
   const cell = size / seg;
   const ox = cx * size, oz = cz * size;
+  const A = hf.attr;
 
   // Padded height grid (one ring outside the chunk) -> normals agree across chunk borders.
   const pr = seg + 3;
   const hp = new Float32Array(pr * pr);
+  const nv = row * row + 4 * row;
+  const biomeA = new Uint8Array(nv * 4), biomeB = new Uint8Array(nv * 4);
+  const forestF = lod === 0 ? new Float32Array(row * row) : null, pineF = lod === 0 ? new Float32Array(row * row) : null, shiftF = lod === 0 ? new Float32Array(row * row) : null;
   for (let j = 0; j < pr; j++) {
-    for (let i = 0; i < pr; i++) hp[j * pr + i] = hf.height(ox + (i - 1) * cell, oz + (j - 1) * cell);
+    for (let i = 0; i < pr; i++) {
+      const x = ox + (i - 1) * cell, z = oz + (j - 1) * cell;
+      if (i === 0 || j === 0 || i === pr - 1 || j === pr - 1) { hp[j * pr + i] = hf.height(x, z); continue; }
+      hp[j * pr + i] = hf.sampleAttr(x, z);
+      const k = (j - 1) * row + (i - 1), o = k * 4;
+      const woods = hf.forest(x, z) * Math.min(1, A[6]);
+      biomeA[o] = u8(A[0]); biomeA[o + 1] = u8(A[1]); biomeA[o + 2] = u8(A[2]); biomeA[o + 3] = u8(A[3]);
+      biomeB[o] = u8((A[4] + 700) / 2800); biomeB[o + 1] = u8(A[5]); biomeB[o + 2] = u8(woods); biomeB[o + 3] = u8(A[7]);
+      if (lod === 0) { forestF[k] = A[6]; pineF[k] = A[7]; shiftF[k] = A[4]; }
+    }
   }
 
-  const positions = new Float32Array(row * row * 3);
-  const normals = new Float32Array(row * row * 3);
+  const positions = new Float32Array(nv * 3);
+  const normals = new Float32Array(nv * 3);
   const heights = new Float32Array(row * row);
   let minH = Infinity, maxH = -Infinity;
   for (let j = 0; j < row; j++) {
@@ -43,32 +70,50 @@ export function buildChunk({ id, cx, cz, size, seg, seed, maxTrees }) {
       normals[k * 3 + 2] = nz * inv;
     }
   }
+  // skirts: copies of the border vertices, dropped
+  let s = row * row;
+  const copy = (k) => {
+    for (let c = 0; c < 3; c++) { positions[s * 3 + c] = positions[k * 3 + c]; normals[s * 3 + c] = normals[k * 3 + c]; }
+    positions[s * 3 + 1] -= skirt;
+    for (let c = 0; c < 4; c++) { biomeA[s * 4 + c] = biomeA[k * 4 + c]; biomeB[s * 4 + c] = biomeB[k * 4 + c]; }
+    s++;
+  };
+  for (let i = 0; i < row; i++) copy(i);
+  for (let i = 0; i < row; i++) copy(seg * row + i);
+  for (let j = 0; j < row; j++) copy(j * row);
+  for (let j = 0; j < row; j++) copy(j * row + seg);
 
-  // Trees on a jittered global grid: deterministic, seamless across chunks.
-  const step = 13;
-  const trees = [];
-  const g0x = Math.ceil(ox / step), g1x = Math.floor((ox + size) / step);
-  const g0z = Math.ceil(oz / step), g1z = Math.floor((oz + size) / step);
-  for (let gz = g0z; gz < g1z && trees.length < maxTrees * 7; gz++) {
-    for (let gx = g0x; gx < g1x; gx++) {
-      const r1 = hf.hash(gx, gz), r2 = hf.hash(gx + 7919, gz), r3 = hf.hash(gx, gz + 104729);
-      const wx = (gx + r1 * 0.9) * step, wz = (gz + r2 * 0.9) * step;
-      const lx = wx - ox, lz = wz - oz;
-      if (lx < 0 || lz < 0 || lx >= size || lz >= size) continue;
-      const density = hf.forest(wx, wz);
-      if (r3 > density * 0.9 + 0.012) continue;
-      const h = sampleGrid(heights, seg, cell, lx, lz);
-      if (h < 3.5 || h > 430) continue;
-      const vi = Math.round(lz / cell) * row + Math.round(lx / cell);
-      if (normals[vi * 3 + 1] < 0.84) continue;               // too steep
-      const r4 = hf.hash(gx + 31, gz - 17), r5 = hf.hash(gx - 101, gz + 53);
-      const pine = h > 160 ? r4 < 0.9 : r4 < 0.38;
-      const scale = 0.7 + r5 * 0.65;
-      trees.push(wx, h, wz, scale, r4 * Math.PI * 2, pine ? 1 : 0, r5);
+  // Trees on a jittered global grid: deterministic, seamless across chunks. Nearest level only.
+  let treeData = new Float32Array(0);
+  if (lod === 0 && maxTrees > 0) {
+    const step = 13;
+    const trees = [];
+    const g0x = Math.ceil(ox / step), g1x = Math.floor((ox + size) / step);
+    const g0z = Math.ceil(oz / step), g1z = Math.floor((oz + size) / step);
+    for (let gz = g0z; gz < g1z && trees.length < maxTrees * 7; gz++) {
+      for (let gx = g0x; gx < g1x; gx++) {
+        const r1 = hf.hash(gx, gz), r2 = hf.hash(gx + 7919, gz), r3 = hf.hash(gx, gz + 104729);
+        const wx = (gx + r1 * 0.9) * step, wz = (gz + r2 * 0.9) * step;
+        const lx = wx - ox, lz = wz - oz;
+        if (lx < 0 || lz < 0 || lx >= size || lz >= size) continue;
+        const vi = Math.round(lz / cell) * row + Math.round(lx / cell);
+        const f = forestF[vi];
+        if (f <= 0.01) continue;
+        if (r3 > hf.forest(wx, wz) * Math.min(1.4, f) * 0.9 + 0.012 * Math.min(1, f)) continue;
+        const h = sampleGrid(heights, seg, cell, lx, lz);
+        const shift = Math.max(-300, shiftF[vi]) * 0.8;
+        if (h < 3.5 || h > 430 + shift) continue;              // beach … treeline
+        if (normals[vi * 3 + 1] < 0.84) continue;               // too steep
+        if (hf.waterLevel(wx, wz) > h) continue;                // lake bed
+        const r4 = hf.hash(gx + 31, gz - 17), r5 = hf.hash(gx - 101, gz + 53);
+        const pine = h > 160 + shift ? r4 < 0.9 : r4 < pineF[vi];
+        const scale = 0.7 + r5 * 0.65;
+        trees.push(wx, h, wz, scale, r4 * Math.PI * 2, pine ? 1 : 0, r5);
+      }
     }
+    const treeCount = Math.min(trees.length / 7, maxTrees);
+    treeData = new Float32Array(trees.slice(0, treeCount * 7));
   }
-  const treeCount = Math.min(trees.length / 7, maxTrees);
-  const treeData = new Float32Array(trees.slice(0, treeCount * 7));
 
-  return { id, cx, cz, positions, normals, heights, trees: treeData, minH, maxH };
+  return { id, lod, cx, cz, positions, normals, heights, biomeA, biomeB, trees: treeData, minH, maxH: Math.max(maxH, minH + 1) };
 }

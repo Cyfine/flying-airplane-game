@@ -34,16 +34,23 @@ export class Clouds {
     this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
     this.mesh.frustumCulled = false;
     this.drift = 0;
+    this.lift = new Float32Array(count);    // how far the regional ground raises each cloud (plateaus have their own sky)
+    this.liftAt = 0;
   }
 
   /**
    * @param anchors cumulus positions at cloud base above active thermals. The first clouds
    * are parked on them (so the sky shows where the lift is); the rest drift and wrap.
    */
-  update(dt, cam, anchors = []) {
+  update(dt, cam, anchors = [], baseAt = null) {
     this.drift += dt * 6;
     const half = this.box / 2;
     this.material.color.copy(this.u.uCloud.value);
+    const wrapC = (v, c) => ((((v - c + half) % this.box) + this.box) % this.box) - half + c;
+    if (baseAt) {   // one cloud per frame: the whole deck is refreshed every second or so
+      const c = this.liftAt = (this.liftAt + 1) % this.lift.length, it = this.items[c * (this.items.length / this.lift.length)];
+      this.lift[c] = Math.max(0, baseAt(wrapC(it.base.x + this.drift, cam.x), wrapC(it.base.z + this.drift * 0.4, cam.z)) - 40);
+    }
     this.items.forEach((it, i) => {
       const a = anchors[it.ci];
       if (a) {
@@ -54,12 +61,85 @@ export class Clouds {
       const wrap = (v, c) => ((((v - c + half) % this.box) + this.box) % this.box) - half + c;
       const x = wrap(it.base.x + this.drift, cam.x), z = wrap(it.base.z + this.drift * 0.4, cam.z);
       it.rot.y += dt * 0.01;
-      _m.compose(_p.set(x + it.off.x, it.base.y + it.off.y, z + it.off.z), _q.setFromEuler(it.rot), _s.setScalar(it.scale));
+      _m.compose(_p.set(x + it.off.x, it.base.y + this.lift[it.ci] + it.off.y, z + it.off.z), _q.setFromEuler(it.rot), _s.setScalar(it.scale));
       this.mesh.setMatrixAt(i, _m);
     });
     this.mesh.instanceMatrix.needsUpdate = true;
   }
 }
+
+/**
+ * Lenticular clouds: smooth lens stacks that stand still in the wind, one wavelength behind a
+ * big ridge. They are the visible crests of the lee wave — fly under their upwind edge to climb.
+ */
+export class Lenticulars {
+  constructor(seasonUniforms, max = 14) {
+    this.u = seasonUniforms;
+    this.max = max;
+    this.material = new MeshLambertMaterial({ flatShading: true, transparent: true, opacity: 0.88, emissive: 0x4a4f5c });
+    this.mesh = new InstancedMesh(new IcosahedronGeometry(1, 2), this.material, max * 3);
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.grow = new Map();
+  }
+
+  update(dt, list) {
+    this.material.color.copy(this.u.uCloud.value);
+    let n = 0;
+    const seen = new Set();
+    for (const l of list.slice(0, this.max)) {
+      const k = `${Math.round(l.x)},${Math.round(l.z)}`;
+      seen.add(k);
+      const g = Math.min(1, (this.grow.get(k) ?? 0) + dt * 0.25);     // condense in over a few seconds
+      this.grow.set(k, g);
+      for (let p = 0; p < 3; p++) {
+        const s = l.size * g * (1 - 0.24 * p);
+        _m.compose(_p.set(l.x, l.y + p * 150 * l.size, l.z), _q.setFromEuler(_e.set(0, Math.PI / 2 - l.az, 0)), _s.set(1250 * s, 95 * l.size * g, 520 * s));
+        this.mesh.setMatrixAt(n++, _m);
+      }
+    }
+    for (const k of this.grow.keys()) if (!seen.has(k)) this.grow.delete(k);
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+  }
+}
+
+/** Volcano plumes: a column of cube puffs that rises, leans downwind and thins out. A beacon from 50 km. */
+export class Plumes {
+  constructor(max = 3, puffs = 16) {
+    this.max = max; this.puffs = puffs;
+    this.material = new MeshLambertMaterial({ flatShading: true, transparent: true, opacity: 0.9 });
+    this.mesh = new InstancedMesh(new BoxGeometry(1, 1, 1), this.material, max * puffs);
+    this.mesh.instanceMatrix.setUsage(DynamicDrawUsage);
+    this.mesh.frustumCulled = false;
+    this.mesh.count = 0;
+    this.time = 0;
+    this.ash = new Color(0x77706a); this.steam = new Color(0xeeeeee);
+  }
+
+  /** @param volcanoes landmarks of type 'volcano' (nearest first); wind (m/s) */
+  update(dt, volcanoes, wx, wz) {
+    this.time += dt;
+    let n = 0;
+    for (const v of volcanoes.slice(0, this.max)) {
+      const active = !!v.lava, life = active ? 46 : 30, height = active ? 1500 : 520, grow = active ? 420 : 150;
+      for (let i = 0; i < this.puffs; i++) {
+        const age = (this.time / life + i / this.puffs + v.u) % 1;
+        const up = 1 - Math.exp(-2.8 * age), fade = Math.min(1, age * 8) * (1 - sst01((age - 0.8) / 0.2));
+        const wob = Math.sin(i * 12.9898 + v.w * 40) * 43758.5453, j = wob - Math.floor(wob);
+        _p.set(v.x + wx * age * life * 1.6 + (j - 0.5) * 120 * age, v.top + 30 + height * up, v.z + wz * age * life * 1.6 + (0.5 - j) * 90 * age);
+        _m.compose(_p, _q.setFromEuler(_e.set(i * 1.7 + this.time * 0.05, i * 2.3, i * 0.9)), _s.setScalar((50 + grow * Math.sqrt(age)) * fade));
+        this.mesh.setMatrixAt(n, _m);
+        this.mesh.setColorAt(n++, active ? this.ash : this.steam);
+      }
+    }
+    this.mesh.count = n;
+    this.mesh.instanceMatrix.needsUpdate = true;
+    if (this.mesh.instanceColor) this.mesh.instanceColor.needsUpdate = true;
+  }
+}
+const sst01 = (t) => { t = Math.min(1, Math.max(0, t)); return t * t * (3 - 2 * t); };
 
 /**
  * Weather: petals / rain / leaves / snow. Zero CPU per frame — positions are a pure

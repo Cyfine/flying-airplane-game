@@ -1,4 +1,4 @@
-# the Flying airplane · 2.0
+# the Flying airplane · 3.0
 
 A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
 toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
@@ -56,6 +56,52 @@ Measured with `npm run test:flight`:
   the air, so airspeed ≠ groundspeed and crosswinds are real.
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
+
+## 3.0 — a world worth exploring (`world/worldgen.js`, map key `N`)
+
+The old world was one noise recipe everywhere: statistically the same island at every point.
+An infinite world needs every layer to be a pure function of (x, z) that only looks a bounded
+distance away; interesting terrain needs global structure. Both, by building coarse to fine:
+
+| Layer | Scale | What it decides |
+|---|---|---|
+| climate | ~40 km | continentalness, temperature (north is cold), moisture |
+| regions | 6.5 km | jittered Voronoi cells with wandering borders; each scores the 11 landforms against its climate and picks one. Border width grows with the height difference, so a plateau ends in an escarpment, not a wall |
+| structure | 1–8 km | river network = zero contour of a noise field, distance to it = \|n\| / \|∇n\| (analytic simplex gradient); one landmark stamp per cell |
+| detail | 8 m | eroded ridged noise (octaves damped by accumulated slope), strata terraces, dunes, Worley towers |
+
+Landforms: archipelago (home, the 2.x terrain), river plains, alpine range, high plateau (1350 m:
+density altitude is finally something you fly in), mesa & canyon (terraced red rock, river at the
+bottom), fjords, karst towers, volcanic isles, sand sea, ocean & atolls, ice cap (shelf cliff, icebergs).
+The ring of cells around home is hand-picked so all of them are within ~13 km; beyond that the climate decides.
+
+Landmarks (stamps on top of the blended terrain): stratovolcano with a lava lake or a crater lake,
+horn peak, tower butte, impact crater, tiankeng sinkhole with a slot gorge to fly through, holy
+mountain + plateau lake, eye of the desert (Richat rings), blue hole, caldera island, nunatak.
+Perched lakes are real water: `world.waterLevel(x, z)`, floatplanes can use them.
+
+Rendering: four levels of detail of the same function (8 / 32 / 128 / 512 m cells, to ~80 km),
+each discarded where the finer one is fully loaded, skirts against cracks; biome colour from two
+per-vertex attribute sets (arid, red rock, basalt, lava, snow-line shift, jungle, woods); haze thins
+with altitude; far plane 130 km; sea grid to the horizon.
+
+Air tied to the terrain (`world/AirMass.js`): ridge lift at two scales, lee waves
+(w = −W₀ sin(2πd/λ) e^(−d/3λ), λ = 2πU/N, found by scanning 10 km upwind for the governing crest),
+rotor turbulence under the first crest, cloud base riding on the regional ground level,
+lenticular clouds standing on the wave crests, plumes on volcanoes.
+
+Exploration: `N` opens a map drawn by the terrain worker from the same function (click to fly
+there); flying into a landform ticks it off the 11-item list, landmarks score too. New cards:
+ridge lift, mountain wave, rotor, density altitude.
+
+Checks: `node tools/world-map.mjs [cx cz span res out.png]` (PNG map; `STATS=12` for landform counts),
+`node tools/world-stats.mjs` (height and slope distribution per landform — a heightfield cannot draw
+faces much beyond 60°, so recipes are tuned against it), `node tools/air-check.mjs` (wave section),
+`python3 tools/world-shots.py` / `tools/dive-shot.py` (fly-by and look-down screenshots).
+
+Known limits: rivers are sea-level channels (no flowing mountain rivers); lakes exist only where a
+landmark makes one; winter freezes every sea including tropical lagoons; lee-wave strength is
+scaled for play (real ones want 15 m/s of wind); LOD rings pop a little as they refine.
 
 ## 2.6 — avionics layer (Tab)
 

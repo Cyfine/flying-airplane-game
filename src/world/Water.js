@@ -1,4 +1,4 @@
-import { BufferGeometry, BufferAttribute, Mesh, ShaderMaterial, Vector2, Vector4, Color } from 'three';
+import { BufferGeometry, BufferAttribute, Mesh, ShaderMaterial, Vector2, Vector4, Color, Group, CircleGeometry } from 'three';
 import { SKY_GLSL } from './Seasons.js';
 import { WORLD } from '../config.js';
 
@@ -64,18 +64,33 @@ export class Water {
     this.rippleHead = 0;
     this.u = seasonUniforms;
 
-    this.material = new ShaderMaterial({
-      uniforms: {
-        uTime: seasonUniforms.uTime, uWaves: seasonUniforms.uWaves, uIce: seasonUniforms.uIce,
-        uZenith: seasonUniforms.uZenith, uHorizon: seasonUniforms.uHorizon,
-        uSun: seasonUniforms.uSun, uSunDir: seasonUniforms.uSunDir,
-        uDeep: seasonUniforms.uWaterDeep, uShallow: seasonUniforms.uWaterShallow,
-        uRipples: { value: this.ripples },
-        tScene: { value: null }, tDepth: { value: null },
-        uResolution: { value: new Vector2(1, 1) },
-        uNear: { value: 1 }, uFar: { value: 10000 },
-        uFogColor: { value: new Color() }, uFogDensity: { value: WORLD.fogDensity },
-      },
+    /** Perched lakes (crater lakes, plateau lakes): discs of the same water at their own level. */
+    this.levelFn = () => WORLD.waterLevel;
+    this.lakes = new Map();
+    this.lakeGroup = new Group();
+    this.lakeWaves = { value: 0 };
+    const shared = {
+      uTime: seasonUniforms.uTime, uIce: seasonUniforms.uIce,
+      uZenith: seasonUniforms.uZenith, uHorizon: seasonUniforms.uHorizon,
+      uSun: seasonUniforms.uSun, uSunDir: seasonUniforms.uSunDir,
+      uDeep: seasonUniforms.uWaterDeep, uShallow: seasonUniforms.uWaterShallow,
+      uRipples: { value: this.ripples },
+      tScene: { value: null }, tDepth: { value: null },
+      uResolution: { value: new Vector2(1, 1) },
+      uNear: { value: 1 }, uFar: { value: 10000 },
+      uFogColor: { value: new Color() }, uFogDensity: { value: WORLD.fogDensity },
+    };
+    this.material = this.makeMaterial({ ...shared, uWaves: seasonUniforms.uWaves });
+    this.lakeMaterial = this.makeMaterial({ ...shared, uWaves: this.lakeWaves });
+
+    this.mesh = new Mesh(Water.makeGrid(256, 100000), this.material);
+    this.mesh.frustumCulled = false;
+    this.mesh.renderOrder = 1;
+  }
+
+  makeMaterial(uniforms) {
+    return new ShaderMaterial({
+      uniforms,
       vertexShader: /* glsl */ `
         ${WAVE_GLSL}
         varying vec3 vWorld;
@@ -85,7 +100,7 @@ export class Water {
           vec2 g; float crest;
           vec3 d = gerstner(wp.xz, g);
           d.y += ripples(wp.xz, crest);
-          float fade = 1.0 - smoothstep(900.0, 2200.0, length(wp.xz - cameraPosition.xz));
+          float fade = 1.0 - smoothstep(300.0, 900.0, length(wp.xz - cameraPosition.xz));
           wp += d * fade;
           vWorld = wp;
           vec4 mv = viewMatrix * vec4(wp, 1.0);
@@ -175,17 +190,32 @@ export class Water {
           gl_FragColor = vec4(col, 1.0);
         }`,
     });
+  }
 
-    this.mesh = new Mesh(Water.makeGrid(200, 6000), this.material);
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = 1;
+  /** Show a disc of water for every lake in the list ({ x, z, r, level }); drop the ones no longer listed. */
+  setLakes(list, layer) {
+    const seen = new Set();
+    for (const lk of list) {
+      const k = `${Math.round(lk.x)},${Math.round(lk.z)}`;
+      seen.add(k);
+      if (this.lakes.has(k)) continue;
+      const geo = new CircleGeometry(lk.r, 48);
+      geo.rotateX(-Math.PI / 2);
+      const m = new Mesh(geo, this.lakeMaterial);
+      m.position.set(lk.x, lk.level, lk.z);
+      m.renderOrder = 1;
+      m.layers.set(layer);
+      this.lakeGroup.add(m);
+      this.lakes.set(k, m);
+    }
+    for (const [k, m] of this.lakes) if (!seen.has(k)) { this.lakeGroup.remove(m); m.geometry.dispose(); this.lakes.delete(k); }
   }
 
   /** Grid dense in the centre, sparse at the rim: detail where the camera is. */
   static makeGrid(n, extent) {
     const row = n + 1;
     const pos = new Float32Array(row * row * 3);
-    const warp = (u) => extent * (0.12 * u + 0.88 * Math.sign(u) * Math.abs(u) ** 2.6);
+    const warp = (u) => extent * (0.0066 * u + 0.9934 * Math.sign(u) * Math.abs(u) ** 4.2);   // ~5 m cells under the camera, km-sized at the horizon
     for (let j = 0; j < row; j++) {
       for (let i = 0; i < row; i++) {
         const k = (j * row + i) * 3;
@@ -213,7 +243,8 @@ export class Water {
     const u = this.u;
     const amp = u.uWaves.value * (1 - u.uIce.value);
     const t = u.uTime.value;
-    let h = WORLD.waterLevel;
+    let h = this.levelFn(x, z);
+    if (h !== WORLD.waterLevel) return h + 0.05 * amp * Math.sin(0.5 * x + 0.35 * z - 1.4 * t);   // a lake: ripples, no swell
     if (amp > 0.001) {
       for (const w of WAVES) {
         const k = (2 * Math.PI) / w[2];
@@ -232,6 +263,7 @@ export class Water {
   update(camera, fog) {
     const s = 24;   // snap so the grid doesn't swim
     this.mesh.position.set(Math.round(camera.position.x / s) * s, 0, Math.round(camera.position.z / s) * s);
+    this.lakeWaves.value = this.u.uWaves.value * 0.22;
     this.material.uniforms.uNear.value = camera.near;
     this.material.uniforms.uFar.value = camera.far;
     this.material.uniforms.uFogColor.value.copy(fog.color);

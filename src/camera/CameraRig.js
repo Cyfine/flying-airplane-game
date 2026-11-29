@@ -43,7 +43,7 @@ export class CameraRig {
     const speed = V.length();
     if (!this.dragging) { this.yawOff *= Math.exp(-dt * 1.5); this.pitchOff *= Math.exp(-dt * 1.5); }
 
-    let desired, lookAt, fov = this.baseFov, k = 7, near = 0.8;
+    let desired, lookAt, fov = this.baseFov, k = 7, near = 2;   // far plane is 130 km: keep the near plane out to save depth precision
     _f.set(0, 0, -1).applyQuaternion(q);
     const planeUp = _u.set(0, 1, 0).applyQuaternion(q);
 
@@ -62,7 +62,7 @@ export class CameraRig {
       _q.setFromAxisAngle(planeUp, this.yawOff);
       lookAt.sub(desired).applyQuaternion(_q).add(desired);
       this.up.copy(planeUp);
-      fov = 70; k = 1000; near = 0.3;
+      fov = 70; k = 1000; near = 0.5;
     } else if (this.mode === 3) {
       // cinematic: plant a tripod ahead of the aircraft, follow with a long lens
       this.cineTimer -= dt;

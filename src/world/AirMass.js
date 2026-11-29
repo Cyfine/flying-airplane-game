@@ -1,15 +1,23 @@
 import { hash2, createNoise2D } from '../math/noise.js';
 
-export const CLOUD_BASE = 760;      // m MSL — thermals top out here and cumulus form on top
+export const CLOUD_BASE = 760;      // m above the regional ground — thermals top out here and cumulus form on top
 const CELL = 650;                   // one potential thermal per cell
+const WAVE_CELL = 320;              // lattice the lee-wave field is evaluated on
+const SCAN_STEP = 350, SCAN_N = 30; // how far upwind a point looks for the ridge that makes its wave (~10 km)
+const BV = 0.012;                   // Brunt–Väisälä frequency N of a stable atmosphere (1/s): λ = 2πU/N
 const gust = createNoise2D(911);
+const sst = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+const ikey = (ix, iz) => (ix + 200000) * 400009 + (iz + 200000);
 
 /**
- * The moving air the aircraft flies through:
- *   wind     season-driven horizontal flow, with low-level gusts
- *   ridge    air forced up windward slopes:  w = V_wind · ∇h, decaying with height
- *   thermals columns of rising air (Gaussian core + sinking ring) over sun-heated land,
- *            each with its own life cycle; cumulus clouds sit on top of the strong ones
+ * The moving air the aircraft flies through — shaped by the terrain under it:
+ *   wind      season-driven horizontal flow, slower and gustier near the surface
+ *   ridge     air forced up windward slopes (w = V·∇h), sinking in the lee
+ *   rotor     the churning roll under the first wave crest, behind and below a ridge line
+ *   wave      lee waves: a ridge sets the stable air above it oscillating downwind,
+ *             w = −W₀ sin(2πd/λ) e^(−d/3λ), smooth lift far above the summits (to the stratosphere)
+ *   thermals  columns of rising air (Gaussian core + sinking ring) over sun-heated land,
+ *             each with its own life cycle; cumulus clouds sit on top of the strong ones
  * Aerodynamics use velocity relative to THIS air, so wind and lift come out of the
  * same equations — groundspeed ≠ airspeed, crosswind landings, soaring.
  */
@@ -20,23 +28,34 @@ export class AirMass {
     this.seasons = seasons;
     this.seed = seed;
     this.cache = new Map();
+    this.coarse = new Map();
+    this.waves = new Map();
     this.time = 0;
+    /** What the last windAt() was made of (m/s): for the HUD and the knowledge cards. */
+    this.last = { ridge: 0, wave: 0, rotor: 0, thermal: 0 };
+    this.lens = [];
+    this._scan = 0;
   }
 
   update(dt) { this.time += dt; }
 
+  /** Cloud base (m MSL) over a point: it rides on the regional ground level, so a plateau has its own sky. */
+  cloudBase(x, z) { return CLOUD_BASE + Math.max(0, this.terrain.heightfield.baseAt(x, z) - 40); }
+
   thermalCell(ix, iz) {
-    const k = ix * 73856093 ^ iz * 19349663;
+    const k = ikey(ix, iz);
     let t = this.cache.get(k);
     if (t !== undefined) return t;
     t = null;
     if (hash2(ix, iz, this.seed + 17) < 0.6) {
       const x = (ix + 0.2 + 0.6 * hash2(ix, iz, this.seed + 18)) * CELL;
       const z = (iz + 0.2 + 0.6 * hash2(ix, iz, this.seed + 19)) * CELL;
-      const ground = this.terrain.heightfield.height(x, z);
-      if (ground > 8) {
+      const hf = this.terrain.heightfield;
+      const ground = hf.height(x, z);
+      if (ground > Math.max(8, hf.waterLevel(x, z))) {
+        const base = Math.max(this.cloudBase(x, z), ground + 420);
         t = {
-          x, z, ground,
+          x, z, ground, base,
           radius: 55 + 70 * hash2(ix, iz, this.seed + 20),
           strength: 1.6 + 2.8 * hash2(ix, iz, this.seed + 21),
           phase: hash2(ix, iz, this.seed + 22) * Math.PI * 2,
@@ -58,8 +77,8 @@ export class AirMass {
   /** Where a thermal's column reaches cloud base (for placing its cumulus). */
   cloudTop(t, out) {
     const u = this.seasons.uniforms, s = u.uWindSpeed.value, az = u.uWindAz.value;
-    const h = CLOUD_BASE - t.ground;
-    return out.set(t.x + Math.cos(az) * s * h * 0.06, CLOUD_BASE, t.z + Math.sin(az) * s * h * 0.06);
+    const h = t.base - t.ground;
+    return out.set(t.x + Math.cos(az) * s * h * 0.06, t.base, t.z + Math.sin(az) * s * h * 0.06);
   }
 
   thermalsNear(x, z, radius) {
@@ -75,6 +94,98 @@ export class AirMass {
     return out;
   }
 
+  // ------------------------------------------------------------------ lee waves
+  /** Terrain on a 250 m lattice, cached: what the wind "sees" of the mountains. */
+  coarseH(x, z) {
+    const ix = Math.round(x / 250), iz = Math.round(z / 250), k = ikey(ix, iz);
+    let h = this.coarse.get(k);
+    if (h === undefined) {
+      if (this.coarse.size > 60000) this.coarse.clear();
+      h = Math.max(0, this.terrain.heightfield.height(ix * 250, iz * 250));
+      this.coarse.set(k, h);
+    }
+    return h;
+  }
+
+  /**
+   * The ridge that governs the wave at a lattice node: look upwind for the highest crest and the
+   * lowest ground between it and here. { A: relief (m), d: distance downwind of the crest, lo, hi, W0, lam }.
+   */
+  waveNode(ix, iz, wx, wz, speed) {
+    const azq = Math.round(Math.atan2(wz, wx) * 10), sq = Math.round(speed);
+    const k = ikey(ix, iz);
+    let n = this.waves.get(k);
+    if (n && n.azq === azq && n.sq === sq) return n;
+    const x = ix * WAVE_CELL, z = iz * WAVE_CELL, ux = wx / (speed || 1), uz = wz / (speed || 1);
+    let hi = -Infinity, dHi = 0, lo = Infinity, loAtHi = 0;
+    for (let s = 0; s <= SCAN_N; s++) {
+      const h = this.coarseH(x - ux * s * SCAN_STEP, z - uz * s * SCAN_STEP);
+      if (h < lo) lo = h;
+      if (h > hi && s > 0) { hi = h; dHi = s * SCAN_STEP; loAtHi = lo; }
+    }
+    const A = Math.max(0, hi - loAtHi - 120);
+    const lam = Math.min(6000, Math.max(1800, 2 * Math.PI * speed / BV));
+    n = { azq, sq, A, d: dHi, lo: loAtHi, hi, lam, W0: Math.min(8, 0.0058 * A) * sst(2, 6, speed) * (A > 60 ? 1 : 0) };
+    if (this.waves.size > 20000) this.waves.clear();
+    this.waves.set(k, n);
+    return n;
+  }
+
+  /** Vertical speed of the lee wave (and rotor strength) at a point: bilinear over the lattice. */
+  waveAt(x, y, z, wx, wz, speed, out) {
+    out.w = 0; out.rotor = 0;
+    if (speed < 2) return out;
+    const gx = x / WAVE_CELL, gz = z / WAVE_CELL, ix = Math.floor(gx), iz = Math.floor(gz), fx = gx - ix, fz = gz - iz;
+    const ux = wx / speed, uz = wz / speed;
+    for (let j = 0; j <= 1; j++) {
+      for (let i = 0; i <= 1; i++) {
+        const n = this.waveNode(ix + i, iz + j, wx, wz, speed);
+        if (n.W0 <= 0) continue;
+        const wgt = (i ? fx : 1 - fx) * (j ? fz : 1 - fz);
+        const d = n.d + ((x - (ix + i) * WAVE_CELL) * ux + (z - (iz + j) * WAVE_CELL) * uz);
+        if (d <= 0) continue;
+        const env = Math.exp(-d / (3 * n.lam)) * sst(0, 0.25 * n.lam, d);
+        const F = sst(n.lo + 80, n.lo + 80 + 0.75 * (n.hi - n.lo), y) * (1 - sst(15000, 22000, y));
+        out.w += wgt * -n.W0 * Math.sin(2 * Math.PI * d / n.lam) * env * F;
+        // rotor: under the first crest, below ridge height
+        out.rotor += wgt * n.W0 * sst(0.3 * n.lam, 0.6 * n.lam, d) * (1 - sst(1.0 * n.lam, 1.4 * n.lam, d)) * (1 - sst(n.lo + 0.6 * (n.hi - n.lo), n.hi + 60, y));
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Lenticular clouds: where the streamlines crest, one wavelength downwind of a big ridge.
+   * Scans a few lattice nodes per call around (x, z); returns the current list of
+   * { x, y, z, size, az } (stable while the wind holds).
+   */
+  lenticulars(x, z) {
+    const u = this.seasons.uniforms, speed = u.uWindSpeed.value, az = u.uWindAz.value;
+    const wx = Math.cos(az) * speed, wz = Math.sin(az) * speed;
+    const key = Math.round(az * 10) * 100 + Math.round(speed);
+    if (key !== this._lensKey) { this._lensKey = key; this.lens = []; }
+    const G = 6, step = 2200;
+    for (let n = 0; n < 5; n++) {
+      const s = this._scan++ % ((2 * G + 1) ** 2);
+      const px = (Math.round(x / step) + (s % (2 * G + 1)) - G) * step, pz = (Math.round(z / step) + Math.floor(s / (2 * G + 1)) - G) * step;
+      const node = this.waveNode(Math.round(px / WAVE_CELL), Math.round(pz / WAVE_CELL), wx, wz, speed);
+      if (node.W0 < 3) continue;
+      const nx = Math.round(px / WAVE_CELL) * WAVE_CELL, nz = Math.round(pz / WAVE_CELL) * WAVE_CELL;
+      const cx = nx - (wx / speed) * node.d, cz = nz - (wz / speed) * node.d;          // the crest that makes this wave
+      const id = ikey(Math.round(cx / 3000), Math.round(cz / 3000));
+      if (this.lens.some((l) => l.id === id)) continue;
+      for (let m = 1; m <= (node.W0 > 5 ? 2 : 1); m++) {
+        this.lens.push({
+          id, x: cx + (wx / speed) * node.lam * m, z: cz + (wz / speed) * node.lam * m, y: node.hi + 0.3 * node.A + 260 + 120 * m,
+          size: Math.min(1.5, node.W0 / 4) * (m === 1 ? 1 : 0.7), az, W0: node.W0,
+        });
+      }
+    }
+    for (const l of this.lens) l.dist = Math.hypot(l.x - x, l.z - z);
+    this.lens = this.lens.filter((l) => l.dist < 24000).sort((a, b) => a.dist - b.dist).slice(0, 40);
+    return this.lens;
+  }
+
   /** Air velocity at a point (m/s, world frame). */
   windAt(x, y, z, out) {
     const u = this.seasons.uniforms;
@@ -83,6 +194,7 @@ export class AirMass {
     const ground = this.terrain.groundHeight(x, z);
     const water = this.water.heightAt(x, z);
     const agl = y - Math.max(ground, water);
+    const L = this.last;
 
     // boundary layer: slower and gustier near the surface
     const bl = Math.min(1, 0.55 + Math.max(0, agl) / 300);
@@ -90,37 +202,52 @@ export class AirMass {
     const n1 = gust(x * 0.01 + this.time * 0.35, z * 0.01), n2 = gust(z * 0.01 - this.time * 0.3, x * 0.01 + 40);
     out.set(wx * bl + n1 * g, 0, wz * bl + n2 * g);
 
-    // ridge lift (only over land)
+    // ridge lift: the slope the wind meets, felt at two scales (the facet under you, and the hillside)
     let w = gust(x * 0.02 + 7, this.time * 0.5) * g * 0.6;
+    L.ridge = 0;
     if (ground > water) {
-      const e = 8;
+      const e = 8, E = 140;
       const dhdx = (this.terrain.groundHeight(x + e, z) - this.terrain.groundHeight(x - e, z)) / (2 * e);
       const dhdz = (this.terrain.groundHeight(x, z + e) - this.terrain.groundHeight(x, z - e)) / (2 * e);
-      const ridge = Math.max(-3, Math.min(5, (wx * dhdx + wz * dhdz) * 1.1));
-      w += ridge * Math.exp(-Math.max(0, agl) / 160);
+      const Dx = (this.terrain.groundHeight(x + E, z) - this.terrain.groundHeight(x - E, z)) / (2 * E);
+      const Dz = (this.terrain.groundHeight(x, z + E) - this.terrain.groundHeight(x, z - E)) / (2 * E);
+      const near = Math.max(-3, Math.min(5, (wx * dhdx + wz * dhdz) * 1.1)) * Math.exp(-Math.max(0, agl) / 160);
+      const hill = Math.max(-4, Math.min(7, (wx * Dx + wz * Dz) * 1.5)) * Math.exp(-Math.max(0, agl) / 420);
+      L.ridge = 0.5 * near + hill;
+      w += L.ridge;
+    }
+
+    // lee wave + rotor
+    const wv = this.waveAt(x, y, z, wx, wz, speed, (this._wv ??= { w: 0, rotor: 0 }));
+    L.wave = wv.w; L.rotor = wv.rotor;
+    w += wv.w;
+    if (wv.rotor > 0.2) {
+      const t = this.time, r = wv.rotor * 0.55;
+      out.x += r * gust(x * 0.016 + t * 0.9, z * 0.016 - 31);
+      out.z += r * gust(z * 0.016 - t * 0.8, x * 0.016 + 57);
+      w += r * 1.3 * gust(x * 0.02 + 13, z * 0.02 + t * 1.1);
     }
 
     // thermals: Gaussian core, weak sinking ring, fade in above ground and out at cloud base
-    if (y < CLOUD_BASE + 40) {
-      const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
-      for (let j = -1; j <= 1; j++) {
-        for (let i = -1; i <= 1; i++) {
-          const t = this.thermalCell(cx + i, cz + j);
-          if (!t) continue;
-          // the column leans downwind with height
-          const h = Math.max(0, y - t.ground);
-          const tx = t.x + wx * h * 0.06, tz = t.z + wz * h * 0.06;
-          const r = Math.hypot(x - tx, z - tz);
-          if (r > t.radius * 3.5) continue;
-          const S = this.thermalStrength(t);
-          const q = r / t.radius;
-          let v = S * Math.exp(-q * q) - 0.22 * S * Math.exp(-((q - 2) ** 2));
-          v *= Math.min(1, h / 60) * (1 - Math.min(1, Math.max(0, (y - (CLOUD_BASE - 120)) / 160)));
-          w += v;
-        }
+    L.thermal = 0;
+    const cx = Math.floor(x / CELL), cz = Math.floor(z / CELL);
+    for (let j = -1; j <= 1; j++) {
+      for (let i = -1; i <= 1; i++) {
+        const t = this.thermalCell(cx + i, cz + j);
+        if (!t || y > t.base + 40) continue;
+        // the column leans downwind with height
+        const h = Math.max(0, y - t.ground);
+        const tx = t.x + wx * h * 0.06, tz = t.z + wz * h * 0.06;
+        const r = Math.hypot(x - tx, z - tz);
+        if (r > t.radius * 3.5) continue;
+        const S = this.thermalStrength(t);
+        const q = r / t.radius;
+        let v = S * Math.exp(-q * q) - 0.22 * S * Math.exp(-((q - 2) ** 2));
+        v *= Math.min(1, h / 60) * (1 - Math.min(1, Math.max(0, (y - (t.base - 120)) / 160)));
+        L.thermal += v;
       }
     }
-    out.y = w;
+    out.y = w + L.thermal;
     return out;
   }
 }

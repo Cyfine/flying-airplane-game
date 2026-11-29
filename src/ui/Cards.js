@@ -107,13 +107,29 @@ export const CARDS = {
     tag: '结构', title: '气动弹性 Aeroelasticity',
     body: '机翼不是刚体：升力作用在<b>弹性轴</b>之前 → 把前缘往上扭 → 迎角更大 → 升力更大。动压到 q_D 时扭转刚度被抵消：<b>发散</b>。副翼的升力作用在弹性轴之后 → 把机翼往反方向扭，高速时抵消副翼本身：<b>副翼反效</b>（压右杆往左滚）。弯曲和扭转经由滞后的气动力交换能量：<b>颤振</b>。电传飞控还会用陀螺“看到”机翼振动并去纠正它——<b>气动伺服弹性</b>，所以每架电传飞机的陀螺信号上都有<b>结构陷波滤波器</b>。',
   },
+  ridge: {
+    tag: '气象', title: '山脊上升气流 Ridge lift',
+    body: '风撞上迎风坡，被迫抬升：<b>w ≈ V·∇h</b>（风速点乘地形坡度）。贴着山脊的迎风面飞，滑翔机可以一直不掉高度，这叫<b>山脊滑翔 (ridge soaring)</b>。背风面正相反：下沉气流加乱流，别从背风面低空接近山脊。',
+  },
+  wave: {
+    tag: '气象', title: '山地波 Mountain wave (lee wave)',
+    body: '稳定的气流翻过山脉后像弹簧一样上下振荡，在下风方向排成一串<b>驻波</b>，波长 <b>λ = 2πU/N</b>（U 风速，N 是大气的<b>浮力频率 Brunt–Väisälä frequency</b>）。波的上升区平滑、有力，而且远高于山顶——滑翔机的高度世界纪录（Perlan 2，约 2.3 万米）就是这样飞出来的。看到一摞盘子似的<b>荚状云 (lenticular cloud)</b> 了吗？它停在波峰不动：飞它的上风一侧。风越大波越强，秋冬最好。',
+  },
+  rotor: {
+    tag: '气象', title: '转子 Rotor',
+    body: '第一个波峰的正下方、山脊高度以下，气流卷成一个滚筒：强烈乱流。真实飞行里，这里撕坏过飞机。爬到山脊高度以上，进入波的层流区就平稳了。',
+  },
+  densityAlt: {
+    tag: '性能', title: '密度高度 Density altitude',
+    body: '这里地面海拔 {alt} m，空气密度只有海平面的 {pct}%。升力和推力都正比于 ρ：同样的表速 (IAS)，真空速 (TAS) 更高；起飞滑跑更长，爬升更慢，螺旋桨和活塞发动机都没劲。高原机场夏天要减载，就是这个原因。换一架活塞飞机在这里试试爬升率。',
+  },
   lab: {
     tag: '稳定性', title: '静稳定裕度与根轨迹',
     body: '<b>静稳定裕度 (static margin)</b> = 中性点到重心的距离。&gt;0 像碗里的球，&lt;0 像山顶的球。拖动重心滑块，看<b>短周期 (short-period)</b> 的两个极点：一对共轭复根 → 合并到实轴 → 一个越过虚轴进入右半平面。这就是 A 矩阵的特征值。',
   },
 };
 
-const URGENT = new Set(['reveal', 'departure', 'recovery', 'deepStall', 'chute', 'structure', 'flutter']);
+const URGENT = new Set(['reveal', 'departure', 'recovery', 'deepStall', 'chute', 'structure', 'flutter', 'rotor']);
 
 export class Cards {
   constructor(container) {
@@ -140,7 +156,7 @@ export class Cards {
     if (!item) { this.showing = null; this.el.classList.remove('on'); return; }
     const c = CARDS[item.id];
     this.showing = item;
-    this.el.innerHTML = `<div class="tag">${c.tag} · 知识卡</div><h3>${c.title}</h3><p>${c.body}</p><small>click to dismiss · 点击关闭</small>`;
+    this.el.innerHTML = `<div class="tag">${c.tag} · 知识卡</div><h3>${c.title}</h3><p>${c.body.replace(/\{(\w+)\}/g, (_, k) => item.vars?.[k] ?? '')}</p><small>click to dismiss · 点击关闭</small>`;
     this.el.classList.add('on');
     clearTimeout(this.timer);
     this.timer = setTimeout(() => this.dismiss(), 14000);

@@ -87,6 +87,7 @@ const TEMPLATE = /* html */ `
   <span class="thr"><small id="tThrL">油门</small><span class="trk2"><i class="g" id="tThrG"></i><i id="tThr"></i></span></span>
 </div>
 <div class="corner">
+  <button class="round" id="bMap">地图 <kbd>N</kbd></button>
   <button class="round" id="bInst"><span id="bInstTxt">仪表</span> <kbd>Tab</kbd></button>
   <button class="round" id="bMenu">暂停 <kbd>Esc</kbd></button>
 </div>

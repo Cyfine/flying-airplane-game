@@ -8,7 +8,7 @@ import { Sky } from './world/Sky.js';
 import { Water } from './world/Water.js';
 import { Terrain } from './world/Terrain.js';
 import { TreeField } from './world/TreeField.js';
-import { Clouds, Weather, Orbs } from './world/Atmosphere.js';
+import { Clouds, Weather, Orbs, Lenticulars, Plumes } from './world/Atmosphere.js';
 import { World } from './world/World.js';
 import { Effects } from './fx/Effects.js';
 import { DebrisSystem } from './physics/Debris.js';
@@ -21,6 +21,9 @@ import { Hud } from './ui/Hud.js';
 import { Pipeline } from './render/Pipeline.js';
 import { Settings, QUALITY } from './ui/Settings.js';
 import { Menu } from './ui/Menu.js';
+import { WorldMap } from './ui/WorldMap.js';
+import { LANDFORMS } from './world/worldgen.js';
+import { isa } from './aircraft/atmosphere.js';
 import { lockedReason } from './ui/planeCards.js';
 
 const FX_LAYER = 1;
@@ -41,7 +44,7 @@ class Game {
     this.pipeline = new Pipeline(this.renderer);
 
     this.scene = new Scene();
-    this.camera = new PerspectiveCamera(60, 1, 0.8, 12000);
+    this.camera = new PerspectiveCamera(60, 1, 2, 130000);
 
     // ---------------------------------------------------------------- world
     this.seasons = new Seasons();
@@ -62,14 +65,17 @@ class Game {
     const cap = (2 * WORLD.unloadRadius + 1) ** 2 * WORLD.maxTreesPerChunk;
     this.trees = new TreeField(u, cap);
     this.terrain = new Terrain(this.scene, u, this.trees);
+    this.water.levelFn = (x, z) => this.terrain.heightfield.waterLevel(x, z);
     this.clouds = new Clouds(u);
+    this.lens = new Lenticulars(u);
+    this.plumes = new Plumes();
     this.weather = new Weather(u);
     this.weather.mesh.layers.set(FX_LAYER);
     this.orbs = new Orbs(this.terrain);
     this.orbs.halo.layers.set(FX_LAYER);
     this.effects = new Effects(this.scene);
     for (const s of this.effects.systems) s.mesh.layers.set(FX_LAYER);
-    this.scene.add(this.sky.mesh, this.water.mesh, ...this.trees.meshes, ...this.trees.shadowMeshes, this.clouds.mesh, this.weather.mesh,
+    this.scene.add(this.sky.mesh, this.water.mesh, this.water.lakeGroup, ...this.trees.meshes, ...this.trees.shadowMeshes, this.clouds.mesh, this.lens.mesh, this.plumes.mesh, this.weather.mesh,
       this.orbs.mesh, this.orbs.halo, ...this.effects.systems.map((s) => s.mesh));
 
     this.world = new World({ terrain: this.terrain, water: this.water, seasons: this.seasons, treeField: this.trees, effects: this.effects });
@@ -95,6 +101,12 @@ class Game {
     this.menu.onClose = () => { if (this.state === 'paused') { this.state = 'playing'; this.last = performance.now(); this.audio.setPaused(false); } };
     this.hud.$('bMenu').addEventListener('click', (e) => { e.stopPropagation(); this.openMenu('main'); });
     this.hud.$('bInst').addEventListener('click', (e) => { e.stopPropagation(); this.toggleInstruments(); });
+    this.hud.$('bMap').addEventListener('click', (e) => { e.stopPropagation(); this.openMap(); });
+    this.map = new WorldMap(document.body, {
+      terrain: this.terrain, settings: this.settings,
+      onTravel: (x, z) => { this.teleport(x, z); this._region = null; this.hud.toast('到了 · 按 N 再看地图', 'info'); },
+      onClose: () => { if (this.state === 'paused' && !this.menu.isOpen) { this.state = 'playing'; this.last = performance.now(); this.audio.setPaused(false); } },
+    });
     this.hud.$('hSettings').addEventListener('click', (e) => { e.stopPropagation(); this.menu.open('settings', { standalone: true }); });
     this.hud.$('hKeys').addEventListener('click', (e) => { e.stopPropagation(); this.menu.open('controls', { standalone: true }); });
     this.hud.bindLab({
@@ -160,14 +172,16 @@ class Game {
     for (let r = 0; r < 6000 && !best; r += 200) {
       for (let a = 0; a < 6.28; a += 0.35) {
         const x = x0 + Math.cos(a) * r, z = z0 + Math.sin(a) * r;
-        if (hf.height(x, z) > -6) continue;
+        const level = hf.waterLevel(x, z);                 // the sea, or a perched lake
+        if (hf.height(x, z) > level - 6) continue;
+        const wet = (px, pz) => hf.height(px, pz) < hf.waterLevel(px, pz) - 1.5;
         for (let k = 0; k < 16; k++) {
           const h = (k / 16) * Math.PI * 2;
           let run = 0;
-          while (run < 1500 && hf.height(x - Math.sin(h) * run, z - Math.cos(h) * run) < -1.5) run += 50;
+          while (run < 1500 && wet(x - Math.sin(h) * run, z - Math.cos(h) * run)) run += 50;
           let back = 0;
-          while (back < 300 && hf.height(x + Math.sin(h) * back, z + Math.cos(h) * back) < -1.5) back += 50;
-          if (run >= 900 && back >= 100 && (!best || run > best.run)) best = { x, z, heading: h, run };
+          while (back < 300 && wet(x + Math.sin(h) * back, z + Math.cos(h) * back)) back += 50;
+          if (run >= 900 && back >= 50 && (!best || run > best.run)) best = { x, z, heading: h, run, level };
         }
         if (best) break;
       }
@@ -182,16 +196,16 @@ class Game {
       const lake = this.findLake(x, z);
       if (lake) {
         const minY = Math.min(...this.plane.fm.probes.map((p) => p.pos.y));
-        this.plane.reset(new Vector3(lake.x, -minY + 0.15, lake.z), lake.heading, 0, 0.15);
-        return { pos: new Vector3(lake.x, 2, lake.z), heading: lake.heading };
+        this.plane.reset(new Vector3(lake.x, lake.level - minY + 0.15, lake.z), lake.heading, 0, 0.15);
+        return { pos: new Vector3(lake.x, lake.level + 2, lake.z), heading: lake.heading };
       }
     }
     if (st.overWater) {
       // skim the water: human-powered and ground-effect craft start a few metres over a lake
       const lake = this.findLake(x, z);
       if (lake) {
-        this.plane.reset(new Vector3(lake.x, st.agl, lake.z), lake.heading, st.speed, st.throttle ?? 0.8);
-        return { pos: new Vector3(lake.x, 2, lake.z), heading: lake.heading };
+        this.plane.reset(new Vector3(lake.x, lake.level + st.agl, lake.z), lake.heading, st.speed, st.throttle ?? 0.8);
+        return { pos: new Vector3(lake.x, lake.level + 2, lake.z), heading: lake.heading };
       }
     }
     const { heading, maxAhead } = preferHeading == null ? this.clearestHeading(x, z) : { heading: preferHeading, maxAhead: -Infinity };
@@ -208,6 +222,14 @@ class Game {
     const base = this.terrain.findSpawn(0, 0);
     this.spawnPoint = this.placeAircraft(base.x, base.z);
     this.snapCamera();
+  }
+
+  /** Fast travel: start the current aircraft afresh near (x, z). */
+  teleport(x, z, heading = null) {
+    this.spawnPoint = this.placeAircraft(x, z, heading);
+    this.debris.clearFar(this.plane.fm.pos, 3000);
+    this.snapCamera();
+    this._te = null;
   }
 
   snapCamera() {
@@ -235,6 +257,7 @@ class Game {
       this.quality = q;
       this.pipeline.maxScale = q.maxScale;
       this.pipeline.scale = Math.min(this.pipeline.scale, q.maxScale);
+      this.terrain.maxLod = q.lod;
       this.renderer.shadowMap.enabled = q.shadows;
       this.sun.castShadow = q.shadows;
       if (this.sun.shadow.mapSize.x !== q.shadowMap) {
@@ -269,6 +292,43 @@ class Game {
     this.settings.set('hud', this.settings.get('hud') === 'pro' ? 'simple' : 'pro');
   }
 
+  openMap() {
+    if (this.map.isOpen) { this.map.close(); return; }
+    if (this.state !== 'playing') return;
+    this.state = 'paused'; this.audio.setPaused(true);
+    const fm = this.plane.fm;
+    this.map.open({ x: fm.pos.x, z: fm.pos.z, heading: Math.atan2(-fm.vel.x, -fm.vel.z) || 0 });
+  }
+
+  /** Exploration: name the country you fly into, tick new landforms and landmarks off the list. */
+  explore(dt) {
+    if ((this._exploreTick = (this._exploreTick ?? 0) - dt) > 0 || this.plane.crashed) return;
+    this._exploreTick = 0.8;
+    const p = this.plane.fm.pos, hf = this.terrain.heightfield;
+    const reg = hf.regionAt(p.x, p.z);
+    if (reg.weight > 0.62 && reg.land.id !== this._region) {
+      const first = this._region == null;
+      this._region = reg.land.id;
+      const found = new Set(this.settings.get('landforms').split(',').filter(Boolean));
+      if (!found.has(reg.land.id)) {
+        found.add(reg.land.id);
+        this.settings.set('landforms', [...found].join(','));
+        this.plane.score += 200;
+        this.hud.toast(`新地貌：${reg.land.zh} ${reg.land.en} · ${found.size} / ${LANDFORMS.length}`, 'good');
+        this.audio.chime();
+      } else if (!first) this.hud.toast(`${reg.land.zh} · ${reg.land.en}`, 'info');
+    }
+    const seen = (this._seenMarks ??= new Set());
+    for (const lm of this.landmarks ?? []) {
+      const k = `${Math.round(lm.x)},${Math.round(lm.z)}`;
+      if (seen.has(k) || Math.hypot(lm.x - p.x, lm.z - p.z) > Math.min(lm.R, 1600) + 500) continue;
+      seen.add(k);
+      this.plane.score += 300;
+      this.hud.toast(`地标：${lm.zh} ${lm.en}${lm.top > 300 ? ` · ${Math.round(lm.top)} m` : ''}`, 'good');
+      this.audio.chime();
+    }
+  }
+
   openMenu(view) {
     if (this.state === 'playing') { this.state = 'paused'; this.audio.setPaused(true); this.menu.open(view); }
   }
@@ -293,7 +353,13 @@ class Game {
     if (fm.fcs.protect.bank) c.trigger('bank');
     const sp = fm.speeds(1);
     if (!t.onGround && t.agl > 40 && t.airspeed < sp.vmd * 0.85 && t.ps < -1 && fm.engine.kind !== 'none') c.trigger('backside');
-    if (t.airmass > 1.2 && !t.onGround) c.trigger('thermal');
+    const air = this.world.air.last;
+    if (air.thermal > 1.2 && !t.onGround) c.trigger('thermal');
+    if (air.wave > 1.5 && !t.onGround) c.trigger('wave');
+    if (air.rotor > 2.2 && !t.onGround) c.trigger('rotor');
+    if (air.ridge > 1.6 && !t.onGround && t.agl < 500) c.trigger('ridge');
+    const gnd = fm.pos.y - t.agl;
+    if (gnd > 1000 && t.agl < 600 && since > 8) c.trigger('densityAlt', { alt: Math.round(gnd / 10) * 10, pct: Math.round(100 * isa(gnd).rho / 1.225) });
     if (t.mach > (type.mcrit ?? 0.72)) c.trigger('transonic');
     if (!t.onGround && !t.inWater && t.agl < 5 && t.airspeed > 20) c.trigger('groundEffect');
     if (fm.engine.kind === 'jet' && fm.controls.throttle - fm.spool > 0.35) c.trigger('spool');
@@ -314,6 +380,7 @@ class Game {
       else if (this.plane.type.start.onWater) once('sea' + this._typeTime, '按住 Shift 加油门，冲出水面', 5000);
       else once('first', '按住 S 抬头，A / D 转弯', 4500);
     }
+    if (this.time > 40) once('map', '世界很大，有 11 种地貌：按 N 看地图，点哪飞哪', 7000);
     if (this.settings.get('discovered')) return;
     if (t.stall) this._sawStall = true;
     else if (this._sawStall) once('whyStall', '想知道为什么会失速？按 Tab 看完整仪表', 7000);
@@ -406,9 +473,11 @@ class Game {
 
   handleActions() {
     for (const a of this.input.takeActions()) {
+      if (this.map.isOpen) { if (a === 'map' || a === 'menu') this.map.close(); continue; }
       if (this.menu.isOpen) { if (a === 'menu') this.menu.close(); continue; }
       if (a === 'menu' || a === 'help') { this.openMenu(a === 'help' ? 'controls' : 'main'); continue; }
       if (a === 'instruments') { this.toggleInstruments(); continue; }
+      if (a === 'map') { this.openMap(); continue; }
       if (['assist', 'lab', 'forces', 'perf', 'chute', 'mfd'].includes(a) && this.settings.get('hud') !== 'pro') {
         if (this.state === 'playing') this.hud.hint('这个在完整仪表里：先按 Tab', 3000);
         continue;
@@ -513,22 +582,32 @@ class Game {
     this.trees.flush();
     this.sky.update(this.camera.position);
     this.water.update(this.camera, this.scene.fog);
+    if ((this._lakeTick = (this._lakeTick ?? 0) - dt) <= 0) {
+      this._lakeTick = 1.5;
+      this.landmarks = this.terrain.heightfield.landmarksNear(this.camera.position.x, this.camera.position.z, 45000);
+      this.water.setLakes(this.landmarks.filter((lm) => lm.lake).map((lm) => lm.lake), FX_LAYER);
+    }
     if ((this._anchorTick = (this._anchorTick ?? 0) - dt) <= 0) {
       this._anchorTick = 1;
       this.cloudAnchors = this.world.air.thermalsNear(this.camera.position.x, this.camera.position.z, 3200)
         .filter((a) => a.w > 1.3).sort((a, b) => b.w - a.w).slice(0, 22)
         .map((a) => { const p = this.world.air.cloudTop(a.t, new Vector3()); return { x: p.x, y: p.y, z: p.z, size: 0.55 + a.w * 0.18 }; });
     }
-    this.clouds.update(dt, this.camera.position, this.cloudAnchors);
+    const air = this.world.air, hfm = this.terrain.heightfield;
+    this.clouds.update(dt, this.camera.position, this.cloudAnchors, (x, z) => hfm.baseAt(x, z));
+    this.lens.update(dt, air.lenticulars(this.camera.position.x, this.camera.position.z));
+    const cp = this.camera.position;
+    const volcanoes = (this.landmarks ?? []).filter((lm) => lm.type === 'volcano').sort((a, b) => Math.hypot(a.x - cp.x, a.z - cp.z) - Math.hypot(b.x - cp.x, b.z - cp.z));
+    this.plumes.update(running ? dt : 0, volcanoes, Math.cos(u.uWindAz.value) * u.uWindSpeed.value, Math.sin(u.uWindAz.value) * u.uWindSpeed.value);
     this.weather.update(this.camera.position, this.seasons.weatherMix);
     this.effects.update(dt, this.time, this.pipeline, this.scene.fog, this.camera);
-    this.water.material.uniforms.tScene.value = this.pipeline.sceneTexture;
+    this.water.material.uniforms.tScene.value = this.pipeline.sceneTexture;       // (uniform objects are shared with the lake material)
     this.water.material.uniforms.tDepth.value = this.pipeline.depthTexture;
     this.water.material.uniforms.uResolution.value.copy(this.pipeline.resolution);
 
     // lighting follows the season
     this.scene.fog.color.copy(u.uHorizon.value);
-    this.scene.fog.density = u.uFog.value * Math.exp(-Math.max(0, this.camera.position.y - 1500) / 2500);   // thinner haze up high
+    this.scene.fog.density = u.uFog.value * Math.max(0.2, Math.exp(-Math.max(0, this.camera.position.y - 1200) / 3200));   // thinner haze up high: from 6 km you see 50
     this.hemi.color.copy(u.uHemiSky.value);
     this.hemi.groundColor.copy(u.uHemiGround.value);
     this.hemi.intensity = u.uHemiIntensity.value;
@@ -542,6 +621,7 @@ class Game {
     const ft = this.plane.fm.telemetry, inEnv = Math.abs(ft.aoa) < 0.45 && Math.abs(ft.slip) < 0.25 && !this.plane.fm.fcs.recovering;
     if ((this._stabTick = (this._stabTick ?? 0) - dt) <= 0 && !this.plane.crashed && inEnv) { this._stabTick = 0.2; this.plane.fm.analyze(); }
     this.checkCards();
+    if (running) this.explore(dt);
     const fm = this.plane.fm;
     // Total-energy variometer: climb rate + rate of change of kinetic energy height (v²/2g),
     // so pulling up ("stick thermals") doesn't fool you — only real rising air beeps.

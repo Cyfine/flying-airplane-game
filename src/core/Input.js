@@ -5,7 +5,7 @@
 const ACTIONS = {
   KeyC: 'camera', KeyR: 'respawn', KeyM: 'mute', KeyP: 'perf', KeyF: 'forces',
   KeyH: 'help', KeyT: 'season', KeyL: 'assist', KeyI: 'invert', Escape: 'menu', Tab: 'instruments', KeyX: 'smoke',
-  Digit1: 'plane1', Digit2: 'plane2', Digit3: 'plane3', Digit4: 'plane4', Digit5: 'plane5', Digit6: 'plane6', Digit7: 'plane7', Digit8: 'plane8', Digit9: 'plane9', Digit0: 'plane10', KeyK: 'lab', KeyG: 'chute', KeyV: 'mfd',
+  Digit1: 'plane1', Digit2: 'plane2', Digit3: 'plane3', Digit4: 'plane4', Digit5: 'plane5', Digit6: 'plane6', Digit7: 'plane7', Digit8: 'plane8', Digit9: 'plane9', Digit0: 'plane10', KeyK: 'lab', KeyG: 'chute', KeyV: 'mfd', KeyN: 'map',
 };
 
 export class Input {

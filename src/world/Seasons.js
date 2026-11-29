@@ -13,7 +13,7 @@ const PALETTES = [
     hemiSky: 0xcfe0ff, hemiGround: 0x5f7f45, hemiIntensity: 1.25,
     grassA: 0x6fbf4a, grassB: 0xa4cf55, sand: 0xe7d7a2, rock: 0x8c847c, snow: 0xf4f7fb, snowLine: 330,
     leafA: 0xf7a3c0, leafB: 0x78c457, pine: 0x2f7d4f, trunk: 0x6b4a35, snowCover: 0,
-    ice: 0, waterDeep: 0x14607a, waterShallow: 0x4fb7ad, waves: 1.0, fog: 0.00040,
+    ice: 0, waterDeep: 0x14607a, waterShallow: 0x4fb7ad, waves: 1.0, fog: 0.000072,
     weatherA: 0xffb8d2, weatherB: 0xfff4f8, cloud: 0xfff4f2, windSpeed: 4, windAz: 0.4, thermals: 1.0,
   },
   {
@@ -22,7 +22,7 @@ const PALETTES = [
     hemiSky: 0xd8e8ff, hemiGround: 0x4d7a3c, hemiIntensity: 1.2,
     grassA: 0x4fa83d, grassB: 0x7fbd45, sand: 0xead9a0, rock: 0x8a8276, snow: 0xf4f7fb, snowLine: 440,
     leafA: 0x3f9e3a, leafB: 0x68b445, pine: 0x24633c, trunk: 0x6b4a35, snowCover: 0,
-    ice: 0, waterDeep: 0x0a4f7d, waterShallow: 0x37c0c5, waves: 1.45, fog: 0.00048,
+    ice: 0, waterDeep: 0x0a4f7d, waterShallow: 0x37c0c5, waves: 1.45, fog: 0.000085,
     weatherA: 0xaecbe0, weatherB: 0xdce9f5, cloud: 0xf2f5fa, windSpeed: 3, windAz: 1.2, thermals: 1.3,
   },
   {
@@ -31,7 +31,7 @@ const PALETTES = [
     hemiSky: 0xffd9c0, hemiGround: 0x6d5a35, hemiIntensity: 1.15,
     grassA: 0xb4a447, grassB: 0x8f8a3c, sand: 0xe2cf98, rock: 0x857a70, snow: 0xf4f2f0, snowLine: 300,
     leafA: 0xeb7a2c, leafB: 0xc93f28, pine: 0x34603b, trunk: 0x5f412e, snowCover: 0,
-    ice: 0, waterDeep: 0x23496a, waterShallow: 0x5a8f88, waves: 1.2, fog: 0.00046,
+    ice: 0, waterDeep: 0x23496a, waterShallow: 0x5a8f88, waves: 1.2, fog: 0.00008,
     weatherA: 0xeb7a2c, weatherB: 0xd9a339, cloud: 0xffe6d6, windSpeed: 7, windAz: 0.0, thermals: 0.75,
   },
   {
@@ -40,7 +40,7 @@ const PALETTES = [
     hemiSky: 0xc9d8f0, hemiGround: 0x7d8796, hemiIntensity: 0.85,
     grassA: 0xe6ecf3, grassB: 0xd6e0eb, sand: 0xcfd6dc, rock: 0x6e6b72, snow: 0xeef3f9, snowLine: -40,
     leafA: 0x7a6552, leafB: 0x8d7663, pine: 0x274a3c, trunk: 0x4f3a2e, snowCover: 1,
-    ice: 1, waterDeep: 0x2b5874, waterShallow: 0x8fc0d2, waves: 0.35, fog: 0.00055,
+    ice: 1, waterDeep: 0x2b5874, waterShallow: 0x8fc0d2, waves: 0.35, fog: 0.00011,
     weatherA: 0xffffff, weatherB: 0xe8f0ff, cloud: 0xe9eef6, windSpeed: 8, windAz: -0.6, thermals: 0.4,
   },
 ];
