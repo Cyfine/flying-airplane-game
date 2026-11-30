@@ -66,7 +66,7 @@ export default {
   assist: true,
   fbw: { alphaMax: 0.45, pMax: 4.2, kq: 6, kp: 6, kr: 3 },
   start: { speed: 200, agl: 1500 },
-  eye: [0, 1.3, -5.6],
+  eye: [0, 1.45, -5.6],   // high enough over the nose that none of it comes inside the camera's near plane (tools/cockpit-test.mjs)
   camera: { dist: 36, height: 7.5 },
   wingtips: [[-7.4, 0.1, 4.2], [7.4, 0.1, 4.2]],
   smokePos: [0, 0, 11],

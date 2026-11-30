@@ -159,6 +159,7 @@ class Game {
       },
     });
     this.rig = new CameraRig(this.camera, this.world, this.seasons.uniforms.uSunDir.value);
+    if (this.pipeline.preciseDepth) this.rig.cockpitNear = 0.2;   // a reversed depth buffer does not care how close the near plane is
     this.hud.shakeFn = (a) => this.rig.shake(a);
     this.input = new Input(this.renderer.domElement);
     // ---- flight-control workbench: designs, test bench, ghost aircraft; sticks for touch screens

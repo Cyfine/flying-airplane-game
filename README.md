@@ -13,6 +13,7 @@ npm run serve        # http://localhost:8080
 npm run test:flight  # headless flight-model test bench (Node)
 npm run validate     # the simulation against published figures for the real aircraft
 npm run test:impact  # what each aircraft does to each kind of ground
+npm run test:cockpit # nothing of the aircraft inside the near plane of the cockpit view
 ```
 
 Playable build: https://cyfine.github.io/flying-airplane-game/ (deployed from `main` by
@@ -102,6 +103,12 @@ Three things that showed as blocks on the ground or the water went with this:
   as a dark square travelling with the aircraft, most of all from a camera standing back. Shadows
   now fade out on a circle before the edge, and the map follows what the camera is looking at closely.
 - Ring waves laid foam wherever they were high; now only where they are steep.
+
+And one from the pilot's seat (3.6.1): the aircraft's own skin, where it came closer to the eye than
+the camera's near plane, was cut away, and the ground showed through a slit along the bottom of
+the screen — the Flanker, the floatplane and the Camel. The eye sits a little higher in two of them
+and the near plane is closer (0.2 m with a reversed depth buffer, 0.4 m without).
+`npm run test:cockpit` casts rays from every aircraft's seat and fails if any skin is inside it.
 
 ## 3.5 — what a crash does to the ground
 

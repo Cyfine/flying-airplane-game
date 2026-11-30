@@ -28,6 +28,8 @@ export class CameraRig {
     this.dragging = false;
     this.baseFov = 58;     // settings: field of view
     this.shakeScale = 1;   // settings: camera shake on/off
+    /** Near plane from the pilot's seat. The aircraft's own skin is within half a metre of the eye in the tighter cockpits; what is nearer than this is cut away. */
+    this.cockpitNear = 0.4;
   }
 
   next() { this.mode = (this.mode + 1) % CAMERA_MODES.length; this.director.endFlight(); return CAMERA_MODES[this.mode]; }
@@ -61,7 +63,7 @@ export class CameraRig {
       _q.setFromAxisAngle(planeUp, this.yawOff);
       lookAt.sub(desired).applyQuaternion(_q).add(desired);
       this.up.copy(planeUp);
-      fov = 70; k = 1000; near = 0.5;
+      fov = 70; k = 1000; near = this.cockpitNear;
     } else if (this.mode === 3) {
       directed = this.director.flight(dt, plane, P);
     } else {

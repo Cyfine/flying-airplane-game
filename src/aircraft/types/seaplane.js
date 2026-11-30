@@ -62,7 +62,7 @@ export default {
   assist: true,
   fbw: { pMax: 1.4 },
   start: { speed: 0, agl: 0, onWater: true, fallbackSpeed: 50, fallbackAgl: 150 },
-  eye: [0, 1.4, -0.6],
+  eye: [0, 1.65, -0.6],   // high enough over the cowling that none of it comes inside the camera's near plane (tools/cockpit-test.mjs)
   camera: { dist: 17, height: 4.2 },
   wingtips: [[-5.9, 1.45, 0.6], [5.9, 1.45, 0.6]],
   smokePos: [0, 0.6, 4.8],
