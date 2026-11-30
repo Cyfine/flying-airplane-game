@@ -207,11 +207,13 @@ export class Hud {
     const energy = r.energy >= 1e5 ? `${n(r.energy / 1e6)} MJ` : `${n(r.energy / 1e3)} kJ`;
     const GROUND = { soil: '土', sand: '沙', rock: '岩石', snow: '雪', water: '水', lava: '熔岩' };
     const c = r.crater, rows = [];
+    const hint = document.body.classList.contains('touch') ? '拖动环视 · 点“视角”换镜头' : '拖动环视 · 滚轮缩放 · C 换镜头';
     el.textContent = '';
     if (this.mode !== 'pro') {
       const line = c ? Tf`砸出一个 ${n(c.width)} m 宽、${n(c.depth)} m 深的坑，相当于 ${tnt} TNT` : r.water ? Tf`入水：这一下相当于 ${tnt} TNT` : Tf`这一下相当于 ${tnt} TNT，可地面比飞机硬，没砸出坑`;
       el.append(Object.assign(document.createElement('div'), { textContent: line }));
       if (s) el.append(Object.assign(document.createElement('div'), { textContent: s.done ? Tf`还引发了一场雪崩：${Math.round(s.mass / 1000)} 吨雪滑了 ${Math.round(s.run)} m` : Tf`还引发了一场雪崩：${Math.round(s.mass / 1000)} 吨雪正在往下滑` }));
+      el.append(Object.assign(document.createElement('div'), { className: 'how', textContent: hint }));
       el.hidden = false;
       return;
     }
@@ -232,6 +234,7 @@ export class Hud {
       row.append(Object.assign(document.createElement('span'), { textContent: k }), Object.assign(document.createElement('span'), { textContent: v }));
       el.append(row);
     }
+    el.append(Object.assign(document.createElement('div'), { className: 'how', textContent: hint }));
     el.hidden = false;
   }
 
@@ -290,6 +293,7 @@ export class Hud {
   // ---------------------------------------------------------------- per-frame
   update({ plane, camera, seasons, warnings, camName, dt }) {
     const e = this.el, fm = plane.fm, t = fm.telemetry, crashed = plane.crashed;
+    if (crashed !== this._crashed) { this._crashed = crashed; document.body.classList.toggle('crashed', crashed); }   // the layout makes room for the crash camera
     // instruments (canvas) every frame
     if (this.speedPrev != null && dt > 0) this.accel = this.accel * 0.9 + ((t.airspeed - this.speedPrev) / dt) * 0.1;
     this.speedPrev = t.airspeed;

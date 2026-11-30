@@ -140,10 +140,14 @@
   .toast { padding: 7px 16px; border-radius: 20px; background: var(--glass); backdrop-filter: blur(6px); border: 1px solid var(--line); font-size: 12px; animation: pop .35s cubic-bezier(.2,1.4,.4,1); transition: opacity .6s, transform .6s; max-width: 70vw; text-align: center; }
   .toast.out { opacity: 0; transform: translateY(-10px); }
   .impact { position: fixed; left: 63%; top: 21%; transform: translateX(-50%); z-index: 4; pointer-events: none; padding: 10px 16px 11px; border-radius: 12px; background: var(--glass); backdrop-filter: blur(6px); border: 1px solid var(--line); font-size: 12px; line-height: 1.65; min-width: 300px; max-width: 88vw; }
+  .impact .how { margin-top: 5px; font-size: 11px; opacity: .55; text-align: center; }
   .impact h4 { margin: 0 0 3px; font-size: 11px; font-weight: 600; color: var(--cyan); }
   .impact .r { display: flex; gap: 18px; justify-content: space-between; } .impact .r span:first-child { opacity: .62; white-space: nowrap; } .impact .r span:last-child { text-align: right; }
-  @media (max-width: 900px) { .impact { left: 50%; top: 30%; min-width: 0; width: max-content; } }
-  body:not(.hud-pro) .impact { left: 50%; top: 41%; min-width: 0; text-align: center; background: var(--paper); color: var(--brown); border: 0; box-shadow: 0 3px 0 var(--edge); backdrop-filter: none; font: 500 14px/1.5 var(--toy); border-radius: 16px; }
+  /* after a crash the middle of the screen belongs to the picture: the words go to the top, the dead speed readout goes */
+  body.crashed:not(.hud-pro) .bubble { top: 92px; } body.crashed:not(.hud-pro) .bubble::after { display: none; }
+  body.crashed.hud-pro .impact { left: auto; right: 130px; top: 92px; transform: none; }
+  body:not(.hud-pro) .impact { left: 50%; top: 150px; min-width: 0; text-align: center; background: var(--paper); color: var(--brown); border: 0; box-shadow: 0 3px 0 var(--edge); backdrop-filter: none; font: 500 14px/1.5 var(--toy); border-radius: 16px; }
+  @media (max-width: 900px) { .impact, body.crashed.hud-pro .impact, body:not(.hud-pro) .impact { left: 50%; right: auto; top: 190px; transform: translateX(-50%); min-width: 0; width: max-content; max-width: 92vw; } }
   body:not(.hud-pro) .toasts { top: 13%; }
   body:not(.hud-pro) .bubble { top: 31%; }
   body:not(.hud-pro) .toast { background: var(--paper); color: var(--brown); border: 0; box-shadow: 0 3px 0 var(--edge); backdrop-filter: none; font: 500 14px var(--toy); }
@@ -205,7 +209,7 @@
   /* ---- toy HUD: one pill, two buttons, a speech bubble ---- */
   .pill, .corner, .bubble { display: none; }
   body.flying .pill { display: flex; } body.flying .corner { display: flex; } body.flying .bubble { display: block; }
-  body.hud-pro .pill { display: none; }
+  body.hud-pro .pill, body.crashed .pill { display: none; }   /* nothing to read on a wreck */
   .pill { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); z-index: 3; align-items: center; gap: 22px; padding: 10px 24px;
     background: var(--paper); color: var(--brown); border-radius: 999px; box-shadow: 0 4px 0 var(--edge); font-family: var(--toy); pointer-events: none; }
   .pill .v b { font-size: 26px; font-weight: 600; font-variant-numeric: tabular-nums; }

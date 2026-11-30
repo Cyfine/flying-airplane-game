@@ -17,6 +17,8 @@ import { ImpactSystem } from './physics/ImpactSystem.js';
 import { Airplane } from './aircraft/Airplane.js';
 import { AIRCRAFT, byId } from './aircraft/types/index.js';
 import { CameraRig, CAMERA_MODES } from './camera/CameraRig.js';
+import { CRASH_SHOTS } from './camera/Director.js';
+import { installShadowFade } from './render/shadowFade.js';
 import { AudioEngine } from './audio/AudioEngine.js';
 import { Input } from './core/Input.js';
 import { Hud } from './ui/Hud.js';
@@ -43,6 +45,7 @@ class Game {
     this.renderer = new WebGLRenderer({ antialias: false, powerPreference: 'high-performance', stencil: false, reversedDepthBuffer: true });   // 2 m … 130 km in one depth buffer needs reversed-Z (used where the browser has EXT_clip_control)
     this.renderer.setPixelRatio(1);
     this.renderer.toneMapping = NoToneMapping;
+    installShadowFade();
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
@@ -64,7 +67,7 @@ class Game {
     this.sun = new DirectionalLight(0xffffff, 3);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
-    Object.assign(this.sun.shadow.camera, { left: -140, right: 140, top: 140, bottom: -140, near: 10, far: 1400 });
+    Object.assign(this.sun.shadow.camera, { left: -180, right: 180, top: 180, bottom: -180, near: 10, far: 1400 });   // shadows are whole to 108 m and gone by 173 (shadowFade.js)
     this.sun.shadow.bias = -0.0004;
     this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.hemi, this.sun, this.sun.target);
@@ -155,7 +158,7 @@ class Game {
         this.hud.cards.trigger('damaged');
       },
     });
-    this.rig = new CameraRig(this.camera, this.world);
+    this.rig = new CameraRig(this.camera, this.world, this.seasons.uniforms.uSunDir.value);
     this.hud.shakeFn = (a) => this.rig.shake(a);
     this.input = new Input(this.renderer.domElement);
     // ---- flight-control workbench: designs, test bench, ghost aircraft; sticks for touch screens
@@ -184,7 +187,7 @@ class Game {
       const custom = id === 'custom' && this.fcsCustom;
       this.setFcsDesign(custom || presetDesign(id), custom ? 'custom' : presetById(id).id, true);
     }
-    this.input.onDrag = (dx, dy) => this.rig.drag(dx, dy);
+    this.input.onDrag = (dx, dy) => this.rig.drag(dx, dy, this.plane);
     this.seasons.onChange((p) => { this.audio.playMusic(p.music); this.hud.toast(p.name, 'season'); });
 
     this.makeForceArrows();
@@ -585,6 +588,7 @@ class Game {
 
   handleActions() {
     this.input.pollPad();
+    if (this.plane.crashed && this.input.wheel) { this.rig.director.zoom(this.input.wheel, this.plane); this.input.wheel = 0; }   // the wheel is the throttle in flight and the zoom over a wreck
     for (const a of this.input.takeActions()) {
       if (this.map.isOpen) { if (a === 'map' || a === 'menu') this.map.close(); continue; }
       if (this.menu.isOpen) { if (a === 'menu') this.menu.close(); continue; }
@@ -601,7 +605,11 @@ class Game {
         if (this.state === 'playing') this.hud.hint('这个在完整仪表里：先按 Tab', 3000);
         continue;
       }
-      if (a === 'camera') this.hud.toast(`Camera: ${this.rig.next()}`, 'info');
+      if (a === 'camera') {
+        // after a crash the key steps through what there is to look at
+        if (this.plane.crashed) this.hud.toast(Tf`镜头：${CRASH_SHOTS[this.rig.director.next(this.plane)]}`, 'info');
+        else this.hud.toast(`Camera: ${this.rig.next()}`, 'info');
+      }
       if (a === 'respawn') this.respawn();
       if (a === 'mute') { this.audio.setMuted(!this.audio.muted); this.hud.toast(this.audio.muted ? 'Muted' : 'Sound on', 'info'); }
       if (a === 'perf') this.hud.togglePerf();
@@ -730,7 +738,10 @@ class Game {
     if (pm.windshield) pm.windshield.visible = !cockpit;
     this.terrain.pixelAngle.value = 2 * Math.tan(this.camera.fov * Math.PI / 360) / Math.max(1, this.pipeline.resolution.y);
     this.terrain.update(this.camera.position.x, this.camera.position.z, this.plane.fm.telemetry.groundspeed > 100 ? 10 : 6);
-    this.trees.updateShadowProxy(focus, this.terrain);
+    // shadows are drawn around what is being looked at closely: the aircraft while the camera is with it, the camera's own foreground when it stands well back
+    const sf = (this._shadowAt ??= new Vector3()).subVectors(focus, this.camera.position), sd = sf.length();
+    sf.multiplyScalar(Math.min(sd, 130) / Math.max(sd, 1e-3)).add(this.camera.position);
+    this.trees.updateShadowProxy(sf, this.terrain);
     this.trees.flush();
     this.sky.update(this.camera.position);
     this.water.update(this.camera, this.scene.fog);
@@ -766,8 +777,8 @@ class Game {
     this.hemi.intensity = u.uHemiIntensity.value;
     this.sun.color.copy(u.uSun.value);
     this.sun.intensity = u.uSunIntensity.value;
-    this.sun.target.position.copy(focus);
-    this.sun.position.copy(focus).addScaledVector(u.uSunDir.value, 700);
+    this.sun.target.position.copy(this._shadowAt);
+    this.sun.position.copy(this._shadowAt).addScaledVector(u.uSunDir.value, 700);
 
     this.computeWarnings();
     // Small-perturbation analysis only means something near trim: freeze it outside the envelope.

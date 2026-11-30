@@ -7,7 +7,7 @@ import { buildChunk, buildMap } from './chunkBuilder.js';
 import { TREE_SHAPES } from './TreeField.js';
 import { SEASONAL_GLSL, EVERGREEN, EVERGREEN_SNOWLINE, seasonal } from './Seasons.js';
 import { ScarField } from './Scars.js';
-import { SCAR_N, buildScarCell, mergeScarCells, setCellHidden } from './scarMesh.js';
+import { buildScarCell, mergeScarCells, setCellHidden } from './scarMesh.js';
 
 /**
  * Levels of detail: the same world function sampled at 8 m, 32 m, 128 m and 512 m.
@@ -41,7 +41,7 @@ function makeTerrainMaterial(u, hole, cell, pix, scar = false) {
       .replace('#include <common>', `#include <common>
         attribute vec4 aBiomeA;   // arid, red rock, basalt, lava
         attribute vec4 aBiomeB;   // snow-line shift, lush, woods, pine share
-        ${scar ? 'attribute vec4 aScar;     // scarred ground: the colour laid bare, and how much of it shows\n        attribute vec2 aCell;     // centre of the 8 m cell this fine facet belongs to: it takes that cell\'s grain, not its own' : ''}
+        ${scar ? 'attribute vec4 aScar;     // scarred ground: the colour laid bare, and how much of it shows\n        attribute vec3 aRefPos, aRefN; attribute vec4 aRefA, aRefB;   // the coarse triangle this fine facet lies in, as its provoking vertex' : ''}
         uniform vec3 uGrassA, uGrassB, uSand, uRock, uSnow, uLeafA, uLeafB, uPine;
         uniform float uSnowLine, uSnowCover;
         flat varying vec3 vBiome;
@@ -49,10 +49,9 @@ function makeTerrainMaterial(u, hole, cell, pix, scar = false) {
         flat varying float vLava;
         varying vec2 vWxz;
         float h21(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
-        ${SEASONAL_GLSL}`)
-      .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
-        vWxz = wp.xz;
+        ${SEASONAL_GLSL}
+        // what the ground looks like at a vertex: its height, its (smoothed) normal and its biome decide
+        vec3 terrainPaint(vec3 wp, vec3 nrm, vec4 bA, vec4 bB) {
         // the warm south has no winter: it keeps the summer palette and a high snow line all year
         float ssn = seasonal(wp.xz);
         vec3 gA = mix(${EVERGREEN.grassA}, uGrassA, ssn), gB = mix(${EVERGREEN.grassB}, uGrassB, ssn), cSand = mix(${EVERGREEN.sand}, uSand, ssn), cRock = mix(${EVERGREEN.rock}, uRock, ssn);
@@ -60,12 +59,12 @@ function makeTerrainMaterial(u, hole, cell, pix, scar = false) {
         float snowL = mix(${EVERGREEN_SNOWLINE.toFixed(1)}, uSnowLine, ssn), snowC = uSnowCover * ssn;
         float camDist = distance(wp, cameraPosition);
         float grain = 1.0 - smoothstep(700.0, 2400.0, camDist);          // facet-to-facet variation, only where the facets are small and near
-        vec2 jc = floor(${scar ? 'aCell' : 'wp.xz'} / 8.0);
+        vec2 jc = floor(wp.xz / 8.0);
         float j1 = mix(0.5, h21(jc), grain);
         float j2 = mix(0.5, h21(jc + 17.0), grain);
-        float slope = 1.0 - normal.y;
-        float arid = aBiomeA.x, red = aBiomeA.y, dark = aBiomeA.z;
-        float shift = aBiomeB.x * 2800.0 - 700.0, lush = aBiomeB.y, woods = aBiomeB.z;
+        float slope = 1.0 - nrm.y;
+        float arid = bA.x, red = bA.y, dark = bA.z;
+        float shift = bB.x * 2800.0 - 700.0, lush = bB.y, woods = bB.z;
         float hy = wp.y, hs = hy - shift;
         float icy = smoothstep(-250.0, -550.0, shift);
 
@@ -91,7 +90,7 @@ function makeTerrainMaterial(u, hole, cell, pix, scar = false) {
 
         // forests seen from afar: the real trees stop at the nearest ring, their colour carries on
         float far = smoothstep(1500.0, 2700.0, camDist);
-        vec3 canopy = mix(mix(lA, lB, 0.6), cPine, clamp(aBiomeB.w + smoothstep(140.0, 200.0, hs), 0.0, 1.0)) * (0.62 + 0.2 * j1);
+        vec3 canopy = mix(mix(lA, lB, 0.6), cPine, clamp(bB.w + smoothstep(140.0, 200.0, hs), 0.0, 1.0)) * (0.62 + 0.2 * j1);
         c = mix(c, canopy, far * smoothstep(0.25, 0.7, woods) * 0.85 * step(3.5, hy) * (1.0 - smoothstep(0.14, 0.2, slope)) * (1.0 - smoothstep(380.0, 430.0, hy - shift * 0.8)));
 
         float line = snowL + shift;
@@ -99,10 +98,21 @@ function makeTerrainMaterial(u, hole, cell, pix, scar = false) {
         snow = max(snow, snowC * (1.0 - smoothstep(700.0, 1400.0, shift)) * smoothstep(0.55, 0.3, slope) * step(1.0, hy));
         c = mix(c, uSnow * (0.95 + 0.05 * j1), clamp(snow, 0.0, 1.0));
         c *= mix(0.62, 1.0, smoothstep(-6.0, 0.5, hy));     // wet sand / lake bed
-        ${scar ? 'c = mix(c, aScar.rgb, aScar.a);' : ''}
+        return c;
+        }`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        vec3 wp = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vWxz = wp.xz;
+${scar ? `        // scarred ground is a fine grid laid into a coarse one. Each fine facet takes the paint of the coarse triangle it lies in
+        // (that triangle's own provoking vertex: aRef*), so that untouched ground looks exactly as it did; then the scar's colour goes over it
+        vec3 c = terrainPaint(wp, normal, aBiomeA, aBiomeB);
+        vec3 cf = terrainPaint((modelMatrix * vec4(aRefPos, 1.0)).xyz, aRefN, aRefA, aRefB);
+        vLava = aRefA.w;
+        vBiome = mix(mix(cf, aScar.rgb, aScar.a), vec3(0.02, 0.012, 0.01), vLava);
+        vBiomeS = mix(mix(c, aScar.rgb, aScar.a), vec3(0.02, 0.012, 0.01), aBiomeA.w);` : `        vec3 c = terrainPaint(wp, normal, aBiomeA, aBiomeB);
         vLava = aBiomeA.w;
         vBiome = mix(c, vec3(0.02, 0.012, 0.01), vLava);
-        vBiomeS = vBiome;`);
+        vBiomeS = vBiome;`}`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>
         flat varying vec3 vBiome;
@@ -126,7 +136,7 @@ function makeTerrainMaterial(u, hole, cell, pix, scar = false) {
         float churn = sin(uTime * 1.1 + vWxz.x * 0.043 + vWxz.y * 0.061) * sin(uTime * 0.7 - vWxz.x * 0.071 + vWxz.y * 0.029);   // slow convection cells, crust and glow
         totalEmissiveRadiance += vec3(5.0, 1.15, 0.12) * vLava * (0.55 + 0.45 * churn);`);
   };
-  mat.customProgramCacheKey = () => (scar ? 'terrain7s' : 'terrain7');
+  mat.customProgramCacheKey = () => (scar ? 'terrain8s' : 'terrain8');
   return mat;
 }
 
@@ -155,7 +165,7 @@ export class Terrain {
     this.chunks = this.levels[0].chunks;
     /** What has been done to the ground since: craters, furrows, slides (see Scars.js). */
     this.scars = new ScarField(this.size, this.seg);
-    this.scarMaterial = makeTerrainMaterial(seasonUniforms, this.levels[0].hole, this.cell / SCAR_N, this.pixelAngle, true);
+    this.scarMaterial = makeTerrainMaterial(seasonUniforms, this.levels[0].hole, this.cell, this.pixelAngle, true);   // same cell size as the ground around it: it goes from facets to smooth at the same distance
     this.seasonUniforms = seasonUniforms;
     this.heightfield.setPitch(this.cell);
     this.maxLod = LODS.length - 1;

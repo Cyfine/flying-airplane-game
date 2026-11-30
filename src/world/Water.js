@@ -65,11 +65,12 @@ float ripples(vec2 p, float open, out float crest) {
     float life = 4.0 + 9.0 / sqrt(k0);
     if (r.w <= 0.0 || age < 0.03 || age > life) continue;
     float dist = max(length(p - r.xy), 0.3);
-    float lk = log(9.81 * age * age / (4.0 * dist * dist * k0));
+    float kk = 9.81 * age * age / (4.0 * dist * dist);                // the wavenumber here, now
+    float lk = log(kk / k0);
     float env = exp(-lk * lk * 1.2) * (1.0 - smoothstep(0.6 * life, life, age)) * r.w * open / (1.0 + k0 * dist * 0.2);
     float c = cos(9.81 * age * age / (4.0 * dist));
     h += env * c;
-    crest += env * smoothstep(0.3, 1.0, c);
+    crest += smoothstep(0.14, 0.4, env * kk) * smoothstep(0.3, 1.0, c);   // foam where the wave is steep (amplitude × wavenumber), not wherever it is high
   }
   return h;
 }

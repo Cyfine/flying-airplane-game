@@ -237,6 +237,7 @@ export class Airplane {
     const hit = this.fm.partNames.filter((n) => this.fm.parts[n].attached).map((n) => ({ kind: n, mass: this.type.parts[n].mass }));
     const rep = this.world.impacts?.crash({ at, vel: velIn ?? vel, parts: hit, overWater, fuel: hasFuel ? this.fm.fuel / 100 : 0 }) ?? null;
     this.impact = rep;
+    this.impactVel = (velIn ?? vel).clone();      // which way it was going: the camera sets up across it
     if (rep?.water) this.hud?.cards.trigger('splash'); else if (rep?.crater) this.hud?.cards.trigger('crater');
     if (overWater && !rep) this.water.addRipple(at.x, at.z, 2.5);
     this.audio?.explosion(overWater ? 0.7 : Math.min(1.3, 0.4 + fuelScale));

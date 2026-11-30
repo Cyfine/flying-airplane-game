@@ -1,4 +1,4 @@
-# the Flying airplane · 3.5
+# the Flying airplane · 3.6
 
 A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
 toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
@@ -64,6 +64,44 @@ Measured with `npm run test:flight`:
   the air, so airspeed ≠ groundspeed and crosswinds are real.
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
+
+## 3.6 — a director for the camera
+
+The cinematic view and everything after a crash now belong to a small director (`camera/Director.js`)
+that decides where the camera stands, holds each shot for a few seconds, and only stands where it
+can see.
+
+**In flight** (camera key → Cinematic): a fly-by from a tripod ahead and to the side, a camera ship
+keeping station alongside, and an onboard view from off a wingtip. The old view planted its tripod
+3.5 seconds ahead and re-planted it whenever the aircraft was more than 650 m away — which for a
+fast jet was every frame. The tripod now stands far enough to the side that the pan stays near one
+radian a second at any speed, and the lens is eased instead of pumped.
+
+| cinematic, 36 s with a turn | aircraft in frame | cuts | pan, 95th percentile | fastest pan |
+|---|---|---|---|---|
+| Aviator, 170 km/h | 100 % | 7 | 41 °/s | 55 °/s |
+| Delta, 420 → 720 km/h | 100 % | 7 | 34 °/s | 54 °/s |
+| Flanker, 900 → 1140 km/h | 100 % | 7 | 26 °/s | 43 °/s |
+
+**After a crash** the camera no longer rides the wreck into the smoke. It cuts to a witness tripod
+off to one side (chosen to see the place and the air above it, with no tree in front of the lens and
+the sun behind if it can), then follows what there is to look at: the piece that is still falling
+after a break-up in the air, the avalanche if the impact set one off, the trail back from where the
+wreck stopped, a slow orbit, the view from above. A drag takes hold of it, the wheel zooms, and the
+camera key steps to the next view; from then on it stays where it is put. The crash text moves to
+the top of the screen and the dead speed readout goes, so the middle is left to the picture.
+
+`tools/camera-test.py` flies or crashes an aircraft and reports framing, pan rates and cuts.
+
+Three things that showed as blocks on the ground or the water went with this:
+
+- Ground near a scar was drawn as a finer grid that took its own colour and went from facets to
+  smooth shading sooner than the ground around it: from the air, a smooth square. Each fine facet
+  now takes the paint of the coarse triangle it lies in, so untouched ground looks exactly as it did.
+- The sun's shadow map is a square around the aircraft; with a low sun over forest its edge showed
+  as a dark square travelling with the aircraft, most of all from a camera standing back. Shadows
+  now fade out on a circle before the edge, and the map follows what the camera is looking at closely.
+- Ring waves laid foam wherever they were high; now only where they are steep.
 
 ## 3.5 — what a crash does to the ground
 
