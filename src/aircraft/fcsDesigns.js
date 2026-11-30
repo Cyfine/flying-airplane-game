@@ -33,7 +33,7 @@ export const DEFAULT_DESIGN = Object.freeze({
     bank: 'hard',        // hard (return to bankSoft, stop at bankHard) | soft (return only) | off
     bankSoft: 33, bankHard: 67,
     attitude: false,     // pitch attitude kept within −15°…+30°
-    overspeed: 'off',    // hard | soft | off: nose-up demand past 0.9 V_NE
+    overspeed: 'off',    // hard | soft | off: nose-up demand past 0.9 V_NE (equivalent airspeed) or past the Mach limit
     floor: false,        // α-floor: full thrust by itself near the α limit
     flare: false,        // nose-down bias in the last 15 m so a landing has to be flared
     rollingG: true,      // lower G limit while rolling

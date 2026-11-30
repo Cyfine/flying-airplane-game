@@ -59,7 +59,7 @@ export default {
   manual: { vFull: 50 },
   vne: 85,   // never-exceed speed (m/s): flutter beyond
   aeroelastic: { fh: 4.5 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: true,
+  law: 'NORMAL',
   fbw: { pMax: 1.4 },
   start: { speed: 0, agl: 0, onWater: true, fallbackSpeed: 50, fallbackAgl: 150 },
   eye: [0, 1.65, -0.6],   // high enough over the cowling that none of it comes inside the camera's near plane (tools/cockpit-test.mjs)

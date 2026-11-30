@@ -57,6 +57,10 @@ function bestClimb(fm, alt, vs) {
   return best;
 }
 function ceiling(fm, vs, top) {
+  // the airframe's ceiling, not a computer's: where the stall angle falls with Mach the house fly-by-wire's limit falls with
+  // it and keeps its margin, and near the ceiling that margin is most of what is left — there the test pilot may use all of the wing
+  const P = fm.fcs.design.protect, alpha = P.alpha;
+  if (fm.type.machStall) P.alpha = 'off';
   let lo = 0, hi = top;
   for (let i = 0; i < 9; i++) {
     const mid = (lo + hi) / 2;
@@ -66,6 +70,7 @@ function ceiling(fm, vs, top) {
     for (const r of scan(fm, mid, 1, {}, vs * sig * 1.1, Math.min(vs * sig * 4, 290), 9)) best = Math.max(best, r.ps);
     if (best > 0.5) lo = mid; else hi = mid;
   }
+  P.alpha = alpha;
   return lo;
 }
 function glide(fm, vs) {

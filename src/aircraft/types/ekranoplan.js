@@ -55,7 +55,7 @@ export default {
   maxG: 2.2,
   vne: 200,
   aeroelastic: { fh: 2, vdRatio: 2.2 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: true,
+  law: 'SAS',        // as built: the pilot's controls plus an analogue autopilot that damps and steadies — no fly-by-wire
   fbw: { pMax: 0.35, kq: 2.5, kp: 2, kr: 1.5 },
   start: { speed: 115, agl: 4.5, overWater: true, throttle: 0.85, fallbackSpeed: 125, fallbackAgl: 60 },
   eye: [0, 6.5, -27],

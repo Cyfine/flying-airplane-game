@@ -1,4 +1,4 @@
-# the Flying airplane · 3.6
+# the Flying airplane · 3.7
 
 A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
 toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
@@ -14,6 +14,7 @@ npm run test:flight  # headless flight-model test bench (Node)
 npm run validate     # the simulation against published figures for the real aircraft
 npm run test:impact  # what each aircraft does to each kind of ground
 npm run test:cockpit # nothing of the aircraft inside the near plane of the cockpit view
+npm run test:start   # every aircraft starts in trim, and stays in its envelope hands-off
 ```
 
 Playable build: https://cyfine.github.io/flying-airplane-game/ (deployed from `main` by
@@ -65,6 +66,74 @@ Measured with `npm run test:flight`:
   the air, so airspeed ≠ groundspeed and crosswinds are real.
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
+
+## 3.7 — flown as built
+
+Two things made some aircraft harder to fly than the real ones, and neither was the aircraft.
+
+**Every flight now starts in trim.** A start in the air used to be a speed, a height and 70–75 %
+throttle, whatever the aircraft and wherever it was: every type began by accelerating, most with a
+jolt. The U-2 holds 19 km on 33 % throttle; on 70 % it went through its Mach limit in under a
+minute with nobody touching it. `FlightModel.levelState` now solves the state an aeroplane
+that has been flying a while is in — the angle of attack that carries the weight, the trim that
+balances it there, the throttle that holds the speed — and the start uses it:
+
+- a glider, or anything without the power for level flight, starts in its glide;
+- a hang glider has nothing to trim with, so it starts at the one speed it flies at hands-off;
+- the propeller's slipstream on the tail and the thrust's share of the weight are in the balance;
+- craft that start low are trimmed in ground effect, at the height of their own centre of gravity;
+- with elastic wings on, the wing is in the shape its load gives it (a wing that washes out under
+  load is trimmed washed out);
+- the speed is through the air: the start moves with the wind;
+- a type switched in at a height where its own start speed would not carry it starts at the same
+  dynamic pressure instead, short of its Mach limit.
+
+| hands off, from the start | controls | throttle | first 2 s | after 60 s | before: after 60 s |
+|---|---|---|---|---|---|
+| U-2, 684 km/h at 19 km | cables | 33 % | 1.00 g | ±0 km/h, ±0 m, Mach 0.64 (limit 0.72) | +16 % speed, through the Mach limit |
+| Flanker, 720 km/h | fly-by-wire | 28 % | 0.99–1.00 g | ±0 | 0.54–1.54 g at the start, +61 % speed |
+| Delta, 540 km/h | fly-by-wire | 35 % | 1.00 g | ±0 | 0.69–1.31 g at the start, +51 % speed |
+| Aviator, 209 km/h | fly-by-wire | 32 % | 0.98–1.01 g | ±0 | +38 % speed |
+| Ekranoplan, 414 km/h at 4.5 m | dampers | 68 % | 1.00 g | ±0 | +12 % speed |
+| Albatross, 23 km/h at 4 m | cables | 91 % of the pilot | 1.00 g | ±0 | — |
+| Sailplane, 108 km/h | fly-by-wire | — | 0.99–1.00 g | 1.8° glide | — |
+
+**Each aircraft has the flight controls the real one has.** Three had been given a fly-by-wire
+computer they never had:
+
+| | as built | default law |
+|---|---|---|
+| U-2 | unboosted manual controls (and an autopilot with Mach hold, which is not modelled) | DIRECT |
+| Gossamer Albatross | an all-moving canard, and wires that warp the wing | DIRECT |
+| Ekranoplan | the pilot's controls, with an analogue autopilot for damping and stabilisation | SAS (dampers) |
+| Flanker, X-29 | fly-by-wire | NORMAL, as before |
+| Camel, Extra, Wright Flyer, hang glider | cables, wires, the pilot's weight | DIRECT, as before |
+
+The computer is still there for whoever wants it — the Wright Flyer has always had one on request:
+`L` steps through the laws (now in the simple display too), `U` opens the workbench. A hint says so
+the first time each of these is flown. The invented types (Aviator, Sailplane, Delta, Otter) keep theirs.
+
+What cables mean on the U-2 at 19 km: the true airspeed is 3.4 times what the wing feels, so the same
+aileron gives 2.3 times the roll rate it gives at 3 km — half stick for three seconds is 92° of bank,
+and from there it is a spiral through Mach 0.9. Small inputs, as in the real one.
+
+Two things in the computer were wrong at height, and showed as soon as it was no longer the default:
+
+- **Overspeed protection** (off in the house design, on in the Airbus and Boeing presets) compared
+  true airspeed with V_NE, which is an equivalent airspeed, and knew nothing of Mach. On the U-2 at
+  19 km it was permanently on; at 3 km it came in 14 % early. It now compares equivalent airspeed with V_NE and
+  Mach with the Mach limit.
+- **The angle-of-attack limit** was the wing's low-speed one. On the U-2 the stall angle falls with
+  Mach (that is the other wall of the coffin corner), so at Mach 0.65 the computer's limit was above
+  the stall: half stick back for four seconds at 19 km and it pulled the wing into the buffet,
+  dropped a wing, and came out 4 km lower past its Mach limit. The limit now falls with Mach as the
+  wing's does; the same pull gives 1.07 g and no stall, and the workbench rates the U-2 Level 1 in
+  five of six presets (four of the six had been Level 4).
+
+`npm run test:start` starts every aircraft as the game does, lets go for a minute, and checks that
+the first two seconds are an equilibrium and that the aircraft stays inside its envelope — except
+the three that would not have in real life either (the Camel, the Wright Flyer and, rolling off
+under its propeller's torque, the Extra), which are reported and not failed.
 
 ## 3.6 — a director for the camera
 

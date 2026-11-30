@@ -43,7 +43,7 @@ export default {
   maxG: 5,
   vne: 24,
   aeroelastic: { fh: 3.5 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: false,
+  law: 'DIRECT',
   fbw: { pMax: 0.6 },
   start: { speed: 11, agl: 320 },
   eye: [0, -1.05, -0.7],

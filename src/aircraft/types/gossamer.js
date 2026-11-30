@@ -41,7 +41,7 @@ export default {
   maxG: 2,
   vne: 10,
   aeroelastic: { fh: 1.2 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: true,      // anachronistic, but its phugoid at 20 km/h is brutal — L → DIRECT to feel the real one
+  law: 'DIRECT',     // as built: an all-moving canard and wires that warp the wing (L → NORMAL to try it with a computer)
   fbw: { pMax: 0.3, kq: 3, kp: 2, recovery: false },
   start: { speed: 6.5, agl: 4, overWater: true, throttle: 0.9, fallbackSpeed: 7, fallbackAgl: 25 },
   eye: [0, -0.67, -0.4],   // low enough under the boom that it stays outside the camera's near plane on an upright screen (tools/cockpit-test.mjs)

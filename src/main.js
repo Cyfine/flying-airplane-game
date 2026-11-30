@@ -258,7 +258,7 @@ class Game {
       // skim the water: human-powered and ground-effect craft start a few metres over a lake
       const lake = this.findLake(x, z);
       if (lake) {
-        this.plane.reset(new Vector3(lake.x, lake.level + st.agl, lake.z), lake.heading, st.speed, st.throttle ?? 0.8);
+        this.plane.reset(new Vector3(lake.x, lake.level + st.agl, lake.z), lake.heading, st.speed);
         return { pos: new Vector3(lake.x, lake.level + 2, lake.z), heading: lake.heading };
       }
     }
@@ -495,6 +495,11 @@ class Game {
       else if (this.plane.type.start.onWater) once('sea' + this._typeTime, '按住 Shift 加油门，冲出水面', 5000);
       else once('first', '按住 S 抬头，A / D 转弯', 4500);
     }
+    // flown as built, without a computer: say so once per type, and how to get one
+    const law = this.plane.type.law;
+    if (since > 7 && since < 8 && law !== 'NORMAL' && this.plane.fm.fcs.law === law && this.plane.type.id !== 'hangglider') {
+      once('law' + this.plane.type.id, law === 'SAS' ? '和真机一样：只有增稳阻尼，没有电传。按 L 切换飞控' : '和真机一样：钢索直连，没有计算机。按 L 换成电传', 6000);
+    }
     if (this.time > 40) once('map', '世界很大，有 11 种地貌：按 N 看地图，点哪飞哪', 7000);
     if (this.settings.get('discovered')) return;
     if (t.stall) this._sawStall = true;
@@ -602,7 +607,8 @@ class Game {
         if (f.design.pitch.speedStab && f.law === 'NORMAL') f.setTrim(); else if (this.state === 'playing') this.hud.hint('这套飞控不用配平：它没有速度稳定性（Boeing 风格才需要）', 3500);
         continue;
       }
-      if (['assist', 'lab', 'forces', 'perf', 'chute', 'mfd'].includes(a) && this.settings.get('hud') !== 'pro') {
+      // (the control law is not in this list: some aircraft fly as built, without a computer, and L is how a player gives them one)
+      if (['lab', 'forces', 'perf', 'chute', 'mfd'].includes(a) && this.settings.get('hud') !== 'pro') {
         if (this.state === 'playing') this.hud.hint('这个在完整仪表里：先按 Tab', 3000);
         continue;
       }

@@ -51,7 +51,7 @@ export default {
   manual: { vFull: 80 },     // cables and spades: full travel up to about V_A, heavier beyond
   vne: 113,   // never-exceed speed (m/s): flutter beyond
   aeroelastic: { fh: 7 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: false,
+  law: 'DIRECT',
   fbw: { pMax: 6, kp: 9, kq: 7 },
   start: { speed: 65, agl: 220 },
   eye: [0, 1.45, 0.25],

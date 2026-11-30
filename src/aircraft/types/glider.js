@@ -49,7 +49,7 @@ export default {
   manual: { vFull: 45 },
   vne: 75,   // never-exceed speed (m/s): flutter beyond
   aeroelastic: { fh: 2.5 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: true,
+  law: 'NORMAL',
   fbw: { pMax: 0.9, kp: 4 },
   start: { speed: 30, agl: 520 },
   eye: [0, 0.9, -0.75],

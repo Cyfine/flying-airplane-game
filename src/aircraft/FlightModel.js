@@ -105,19 +105,25 @@ export class FlightModel {
     this.cg.set(0, 0, 0);
     this.recomputeMassProperties();
     this.tuneContacts();
+    const y = this.pos.y;
+    this.pos.y = 0;                    // design quantities are sea-level ones, wherever the type is switched in
     this.computePerformance();
     this.structure.configure();
     this.elastic.configure();
     this.fcs.configure(type);
-    this.trim = this.solveTrim(type.trimSpeed);
+    this.trim = this.trim0 = this.solveTrim(type.trimSpeed);      // trim0: where the designer left it; a start in the air sets its own
     this.rigPropeller();
+    this.pos.y = y;
   }
 
   /** Move the CG fore/aft (m, + = aft) — the stability lab's slider. */
   setCgShift(m) {
     this.cgShift = m;
     this.recomputeMassProperties();
-    this.trim = this.solveTrim(this.type.trimSpeed);
+    const y = this.pos.y;
+    this.pos.y = 0;
+    this.trim = this.trim0 = this.solveTrim(this.type.trimSpeed);
+    this.pos.y = y;
   }
 
   tuneContacts() {
@@ -214,17 +220,29 @@ export class FlightModel {
   }
 
   /** Evaluate in a canonical frame: wings level, flying -Z at speed V, AoA alpha, pitch rate q. */
-  evalCanonical(alpha, V, q, act, trim = this.trim) {
+  evalCanonical(alpha, V, q, act, trim = this.trim, agl = 1e4, thrust = 0) {
     const sQuat = this.quat.clone(), sVel = this.vel.clone(), sW = this.angVel.clone(), sTrim = this.trim, sAgl = this.telemetry.agl;
     this.quat.setFromAxisAngle(RIGHT, alpha);
     this.vel.set(0, 0, -V);
     this.angVel.set(q, 0, 0).applyQuaternion(this.quat);
     this.trim = trim;
-    this.telemetry.agl = 1e4;
-    this._canon = true;                 // the airframe on its own: steady flow, no slipstream
+    this.telemetry.agl = agl;               // far from the ground unless asked: ground effect is its own regime
+    this._canon = true;                 // the airframe on its own: steady flow, no slipstream —
+    const P = this.prop, w0 = P?.w, sw0 = P?.swirl;
+    if (P && thrust > 0) {              // — unless a thrust is given: then the propeller blows on whatever sits behind it (actuator disc)
+      P.w = 0.5 * (-V + Math.sqrt(V * V + 2 * thrust / (isa(this.pos.y).rho * P.A))); P.swirl = 0;
+      this._canonWash = true;
+    }
+    if (this._elStatic && this.elastic.on) {
+      // the wing in the shape this load bends and twists it into (what the first step of a flight settles to)
+      this._record = true; this.aeroBody(act, _a, _b, true); this._record = false;
+      this.elastic.settle();
+    }
     this.aeroBody(act, _a, _b, true);
-    this._canon = false;
-    const out = { lift: _a.clone().applyQuaternion(this.quat).y, moment: _b.x };
+    this._canon = this._canonWash = false;
+    if (P) { P.w = w0; P.swirl = sw0; }
+    const F = _a.clone().applyQuaternion(this.quat);
+    const out = { lift: F.y, drag: F.z, moment: _b.x };     // the air comes from −z: what pushes toward +z is drag
     this.quat.copy(sQuat); this.vel.copy(sVel); this.angVel.copy(sW); this.trim = sTrim; this.telemetry.agl = sAgl;
     return out;
   }
@@ -283,20 +301,145 @@ export class FlightModel {
     return best.tr;
   }
 
+  /** Thrust of a healthy, spooled-up engine at a throttle setting (N). */
+  thrustAt(thr, V, rho) {
+    const e = this.engine;
+    if (e.kind === 'prop') return this.propThrust(thr, V, rho);
+    if (e.kind === 'human') return Math.min(e.staticThrust, e.eta * e.power * thr / Math.max(1, V));
+    if (e.kind === 'jet') return this.jetThrust(Math.max(e.idle, thr), V, rho / RHO0).thrust;
+    return 0;
+  }
+
+  /** A jet at spool fraction s: dry thrust up to 85 % (all of it on an engine without reheat), afterburner above; lapse with density, ram with speed. */
+  jetThrust(s, V, sigma) {
+    const e = this.engine, ab = !e.noAb && s > 0.85;
+    const dry = (e.noAb ? s : Math.min(s, 0.85) / 0.85) * e.dryThrust;
+    const reheat = ab ? (s - 0.85) / 0.15 * (e.abThrust - e.dryThrust) : 0;
+    // ram: an afterburning fighter engine gains thrust with speed (ram recovery); a big-bypass
+    // turbofan loses it (the fan's exit velocity is fixed, the intake velocity is not)
+    return { thrust: (dry + reheat) * Math.pow(sigma, 0.7) * Math.max(0.3, 1 + Math.max(0, V) * (e.ram ?? 1 / 600)), ab };
+  }
+
+  /**
+   * Steady flight at true airspeed V at the height the aircraft is at now (and `agl` above the surface, for
+   * craft that fly in ground effect): where a pilot would have left the trim and the throttle.
+   *   { trim, alpha, throttle, gamma, speed }
+   *   gamma: 0 in level flight; the glide angle (negative) when there is not the power for it
+   *   speed: V — except for a craft with nothing to trim with (a hang glider: the pilot's weight is the control),
+   *          which flies hands-off at one angle of attack and so at one speed; then that speed
+   * or null when it cannot carry its weight at that speed. For each angle of attack the trim that balances the
+   * pitching moment is found; then the lowest angle of attack at which lift equals weight (past the stall, or past
+   * the Mach buffet, there is a second one — nobody trims an aeroplane there). With elastic wings on, each
+   * evaluation is of the wing in the shape its load gives it: a flexible wing washes out, and is trimmed as it flies.
+   * For a reset, not for use in flight: it leaves the wing still.
+   */
+  levelState(V, agl = 1e4) {
+    this.elastic.reset();                           // a still wing; each evaluation below finds the shape its load gives it
+    this._elStatic = true;
+    const out = this.levelSolve(V, agl);
+    this._elStatic = false;
+    return out;
+  }
+
+  levelSolve(V, agl) {
+    const zero = { pitch: 0, roll: 0, yaw: 0 }, W = this.mass * PHYSICS.gravity, { rho } = isa(this.pos.y);
+    const aMax = Math.min(0.4, Math.min(...this.surfaces.filter((x) => x.isWing).map((x) => x.stall - x.incidence)) * 0.95);
+    let T = 0;                                     // the thrust it flies with: it blows on the tail and carries a little of the weight
+    const ev = (a, tr) => this.evalCanonical(a, V, 0, zero, tr, agl, T);
+    if (Math.abs(ev(0.05, 1).moment - ev(0.05, -1).moment) < 1e-6 * W) {
+      // no trim: the angle of attack at which the moment vanishes (and restores), and the speed that carries the weight there
+      let a0 = null, ap = -0.1, mp = ev(ap, 0).moment;
+      for (let a = -0.09; a <= aMax + 1e-9 && a0 == null; a += 0.01) {
+        const m = ev(a, 0).moment;
+        if (mp > 0 && m <= 0) {
+          let lo = ap, hi = a;
+          for (let i = 0; i < 16; i++) { const c = (lo + hi) / 2; if (ev(c, 0).moment > 0) lo = c; else hi = c; }
+          a0 = (lo + hi) / 2;
+        }
+        ap = a; mp = m;
+      }
+      const f = a0 == null ? null : ev(a0, 0);
+      if (!f || f.lift <= 0 || this.engine.kind !== 'none') return null;
+      const k = W / f.lift;                        // air loads go as V²
+      return { trim: 0, alpha: a0, throttle: 0, gamma: -Math.asin(Math.min(0.5, f.drag * k / W)), speed: V * Math.sqrt(k) };
+    }
+    // the crossing nearest neutral: a tail or canard pushed far enough stalls, and the moment comes back
+    const trimFor = (a) => {
+      let br = null, tp = -1.5, mp = ev(a, tp).moment;
+      for (let tr = -1.25; tr <= 1.5001; tr += 0.25) {
+        const m = ev(a, tr).moment;
+        if (Math.sign(m) !== Math.sign(mp) && (!br || Math.abs(tr - 0.125) < Math.abs(br.hi - 0.125))) br = { lo: tp, hi: tr, mlo: mp };
+        tp = tr; mp = m;
+      }
+      if (!br) return null;
+      let { lo, hi } = br;
+      for (let i = 0; i < 12; i++) { const c = (lo + hi) / 2; if (Math.sign(ev(a, c).moment) === Math.sign(br.mlo)) lo = c; else hi = c; }
+      return (lo + hi) / 2;
+    };
+    const at = (a) => { const tr = trimFor(a); return tr == null ? null : { a, tr, e: ev(a, tr).lift + T * Math.sin(a) - W }; };
+    const most = this.thrustAt(1, V, rho);
+    let sol = null, need = 0, from = -0.1;
+    for (let pass = 0; pass < 3; pass++) {
+      let prev = null;
+      sol = null;
+      for (let a = from; a <= aMax + 0.02 && !sol; a += 0.02) {
+        const cur = at(Math.min(a, aMax));
+        if (cur && prev && prev.e < 0 && cur.e >= 0) {
+          let lo = prev, hi = cur;
+          for (let i = 0; i < 11; i++) { const m = at((lo.a + hi.a) / 2); if (!m) break; if (m.e < 0) lo = m; else hi = m; }
+          sol = Math.abs(lo.e) < Math.abs(hi.e) ? lo : hi;
+        }
+        prev = cur;
+      }
+      if (!sol || Math.abs(sol.e) > 0.03 * W) return null;
+      need = ev(sol.a, sol.tr).drag / Math.cos(sol.a);
+      const next = Math.min(need, most);
+      if (Math.abs(next - T) < 0.002 * W) break;   // settled (a jet: nothing in its wake, one pass)
+      T = next;
+      from = Math.max(-0.1, sol.a - 0.05);          // the next pass moves it a little
+    }
+    if (most <= need) return { trim: sol.tr, alpha: sol.a, throttle: this.engine.kind === 'none' ? 0 : 1, gamma: -Math.asin(Math.min(0.5, (need - most) / W)), speed: V };
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (this.thrustAt(m, V, rho) < need) lo = m; else hi = m; }
+    return { trim: sol.tr, alpha: sol.a, throttle: (lo + hi) / 2, gamma: 0, speed: V };
+  }
 
   // ---------------------------------------------------------------- lifecycle
 
-  reset(origin, heading, speed, throttle = 0.75) {
+  /**
+   * @param throttle leave it out for a start in the air and the aircraft begins in steady flight: trimmed for this
+   *                 speed at this height, with the power that holds it level — or, without the power, in its glide
+   *                 (levelState). Give one and it starts with the designer's trim.
+   */
+  reset(origin, heading, speed, throttle) {
     for (const p of Object.values(this.parts)) { p.attached = true; p.health = p.maxHealth; }
     this._initialised = false;
     this.cg.set(0, 0, 0);
     this.recomputeMassProperties();
     this.quat.setFromAxisAngle(UP, heading);
-    // airborne starts begin in trim: nose up by the trim α with the velocity still level,
+    this.pos.copy(origin);                                   // levelState needs the height
+    const airborne = speed > this.type.trimSpeed * 0.6 && this.trimInfo;
+    // height of the CG above the surface, as the ground effect sees it: a craft that starts low is trimmed for flying low
+    const agl = origin.y + this.cg.y - Math.max(this.world.groundHeight(origin.x, origin.z), this.world.waterHeight(origin.x, origin.z));
+    let level = throttle === undefined && airborne ? this.levelState(speed, agl) : null;
+    if (throttle === undefined && airborne && !level) {
+      // too thin up here for that speed (a type switched in at height): the dynamic pressure of its own start, short of its Mach limit
+      const st = this.type.start, air = isa(origin.y);
+      const v = Math.min(st.speed * Math.sqrt(isa(st.agl ?? 0).rho / air.rho), 0.9 * (this.type.mmo ?? 0.75) * air.a);
+      if (v > speed) level = this.levelState(v, agl);
+    }
+    if (level) speed = level.speed;
+    this.trim = level ? level.trim : this.trim0 ?? this.trim;
+    throttle ??= level ? level.throttle : (airborne ? this.type.start?.throttle : null) ?? (this.engine.kind === 'jet' ? 0.7 : 0.75);
+    const gamma = level ? level.gamma : 0;
+    // airborne starts begin in trim: nose up by the trim α from the flight path,
     // so a hands-off aeroplane isn't kicked by a lift deficit in its first second
-    if (speed > this.type.trimSpeed * 0.6 && this.trimInfo) this.quat.multiply(_qs.setFromAxisAngle(RIGHT, clamp(this.trimInfo.alpha, -0.1, 0.25)));
+    if (airborne) this.quat.multiply(_qs.setFromAxisAngle(RIGHT, clamp(level ? level.alpha : this.trimInfo.alpha, -0.1, 0.25) + gamma));
     this.pos.copy(this.cg).applyQuaternion(this.quat).add(origin);
-    this.vel.copy(FWD).applyQuaternion(_qs.setFromAxisAngle(UP, heading)).multiplyScalar(speed);
+    this.vel.copy(FWD).applyQuaternion(_qs.setFromAxisAngle(UP, heading)).multiplyScalar(speed * Math.cos(gamma));
+    this.vel.y = speed * Math.sin(gamma);
+    // that speed is through the air: an aeroplane trimmed in a moving air mass moves with it (a gust is another matter: it comes later)
+    if (level && this.world.windAt) { this.world.windAt(this.pos.x, this.pos.y, this.pos.z, _wind); this.vel.add(_wind); }
     this.angVel.set(0, 0, 0);
     for (const k of AXES) { this.controls[k] = 0; this.cmd[k] = 0; this.act[k] = 0; }
     this.tab = 0;
@@ -587,7 +730,7 @@ export class FlightModel {
     let wingCl = 0, wingArea = 0, downwash = 0;
     const steady = this._canon || this._nominal || !this.unsteady;       // the static lift curve
     const gusts = this._gusts && !this._calm && !this._nominal;
-    const wash = this.prop && !this._canon && this.prop.w > 0.05 ? this.prop : null;
+    const wash = this.prop && (!this._canon || this._canonWash) && this.prop.w > 0.05 ? this.prop : null;
 
     for (const s of this.surfaces) {
       s.force.set(0, 0, 0);
@@ -661,7 +804,7 @@ export class FlightModel {
       const sa = Math.sin(alpha);
       const cd = s.cd0 + wave + 0.08 * alpha * alpha + (cl * cl) / (Math.PI * (s.oswald ?? 0.8) * s.aspect * ge) * geDrag + 1.15 * sa * sa * sep;
       const q = 0.5 * rho * v2 * s.area * (1 - loss);
-      if (!evalOnly && s.el && this.elastic.on) {
+      if ((!evalOnly || this._record) && s.el && this.elastic.on) {
         const cls = (liftCoefficient(alpha + 0.01, s.cla * pg, st) - liftCoefficient(alpha - 0.01, s.cla * pg, st)) * 50 * ge;
         // transonic: the real lift slope peaks and falls; P-G (capped at M 0.92) would overstate it here
         this.elastic.record(s, q, cls * Math.min(1, 1.3 / pg), v, alpha - dEl, s.cla * pg, st, ge * Math.min(1, 1.3 / pg), this.deflection(s), acShift);
@@ -736,12 +879,8 @@ export class FlightModel {
       const target = this.engineRunning ? Math.max(e.idle, thr) : 0;
       this.spool += (target - this.spool) * Math.min(1, h / e.spool * (target > this.spool ? 1 : 1.8));
       if (this.engineRunning) {
-        const ab = !e.noAb && this.spool > 0.85;
-        const dry = (e.noAb ? this.spool : Math.min(this.spool, 0.85) / 0.85) * e.dryThrust;
-        const reheat = ab ? (this.spool - 0.85) / 0.15 * (e.abThrust - e.dryThrust) : 0;
-        // ram: an afterburning fighter engine gains thrust with speed (ram recovery); a big-bypass
-        // turbofan loses it (the fan's exit velocity is fixed, the intake velocity is not)
-        thrust = (dry + reheat) * health * Math.pow(sigma, 0.7) * Math.max(0.3, 1 + Math.max(0, vFwd) * (e.ram ?? 1 / 600));
+        const j = this.jetThrust(this.spool, vFwd, sigma), ab = j.ab;
+        thrust = j.thrust * health;
         this.telemetry.afterburner = ab;
         this.fuel = Math.max(0, this.fuel - (e.burnIdle + thr * (e.burnFull - e.burnIdle) + (ab ? e.burnAb : 0)) * h);
       }

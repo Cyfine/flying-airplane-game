@@ -63,7 +63,7 @@ export default {
   maxG: 9,
   vne: 390,
   aeroelastic: { fh: 6, vdRatio: 2.6 },   // torsion/bending ≥ 2.5 keeps the modes apart (flutter); first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: true,
+  law: 'NORMAL',     // as built: fly-by-wire
   fbw: { alphaMax: 0.45, pMax: 4.2, kq: 6, kp: 6, kr: 3 },
   start: { speed: 200, agl: 1500 },
   eye: [0, 1.45, -5.6],   // high enough over the nose that none of it comes inside the camera's near plane (tools/cockpit-test.mjs)

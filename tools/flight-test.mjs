@@ -93,7 +93,7 @@ for (const type of AIRCRAFT) {
   }
   // 6) top speed: full throttle, assist holding level
   if (type.engine.kind !== 'none') {
-    const fm = sim(type, world(), (f) => { f.reset(new Vector3(0, 2000, 0), 0, V * 1.5, 1); }, 90, (f) => { f.input.throttleDelta = 1; });
+    const fm = sim(type, world(), (f) => { f.reset(new Vector3(0, 2000, 0), 0, V * 1.5, 1); f.fcs.setLaw('NORMAL'); }, 90, (f) => { f.input.throttleDelta = 1; });
     r.top = (fm.vel.length() * 3.6).toFixed(0) + 'km/h';
   }
   console.log(JSON.stringify(r));

@@ -75,7 +75,7 @@ export default {
   maxG: 7.5,
   vne: 280,   // never-exceed speed (m/s): flutter beyond
   aeroelastic: { fh: 6, vdRatio: 2.6 },   // torsion/bending ≥ 2.5 keeps the modes apart (flutter); first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: true,
+  law: 'NORMAL',
   fbw: { pMax: 2.6, alphaMax: 0.45 },
   start: { speed: 150, agl: 450 },
   eye: [0, 1.2, -2.8],

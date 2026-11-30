@@ -49,7 +49,7 @@ export default {
   manual: { vFull: 70 },     // unboosted cables on a 31 m wing: famously heavy
   vne: 100,
   aeroelastic: { fh: 1.6 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: true,
+  law: 'DIRECT',     // as built: unboosted manual controls, no computer between stick and surface (L → NORMAL to try it with one)
   fbw: { pMax: 0.6, kp: 3 },
   start: { speed: 190, agl: 19000, throttle: 0.9 },
   eye: [0, 1.2, -5.0],

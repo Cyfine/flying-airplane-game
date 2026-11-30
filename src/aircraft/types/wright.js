@@ -48,7 +48,7 @@ export default {
   manual: { vFull: 16 },     // wing warping by hip cradle: not much leverage
   vne: 24,
   aeroelastic: { fh: 3 },   // first wing-bending frequency (Hz); torsion stiffness is set by the divergence target
-  assist: false,
+  law: 'DIRECT',
   fbw: { pMax: 0.5 },
   start: { speed: 14.5, agl: 45, throttle: 1 },
   eye: [-0.6, 0.55, 0.1],

@@ -75,6 +75,7 @@ export class Airplane {
     this.fm.setType(type);
   }
 
+  /** No throttle given: a start in the air begins in steady flight, trimmed, with the power that holds it (FlightModel.reset). */
   reset(origin, heading, speed, throttle) {
     if (this.model) {
       this.scene.remove(this.model.root);
@@ -84,7 +85,7 @@ export class Airplane {
     this.scene.add(this.model.root);
     if (this.chuteMesh) { this.scene.remove(this.chuteMesh); this.chuteMesh.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); }); this.chuteMesh = null; }
     if (this.type.spinChute) { this.chuteMesh = buildChute(this.type.spinChute.riser ?? 14); this.scene.add(this.chuteMesh); }
-    this.fm.reset(origin, heading, speed, throttle ?? (this.type.engine.kind === 'jet' ? 0.7 : 0.75));
+    this.fm.reset(origin, heading, speed, throttle);
     this.prevPos.copy(this.fm.pos);
     this.prevQuat.copy(this.fm.quat);
     this.wreckFocus = null;

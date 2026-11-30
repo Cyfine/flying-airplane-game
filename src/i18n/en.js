@@ -46,6 +46,8 @@ export const EN = {
   '没有发动机：飞到积云下面，找上升的热气流': 'No engine: fly under the puffy clouds and find the rising air',
   '按住 Shift 加油门，冲出水面': 'Hold Shift for throttle and get off the water',
   '按住 S 抬头，A / D 转弯': 'Hold S to pull up, A / D to turn',
+  '和真机一样：钢索直连，没有计算机。按 L 换成电传': 'As built: cables, no computer. Press L for fly-by-wire',
+  '和真机一样：只有增稳阻尼，没有电传。按 L 切换飞控': 'As built: dampers only, no fly-by-wire. Press L to change the control law',
   '世界很大，有 11 种地貌：按 N 看地图，点哪飞哪': 'It is a big world with 11 kinds of landscape: press N for the map and click anywhere to fly there',
   '想知道为什么会失速？按 Tab 看完整仪表': 'Want to know why it stalled? Press Tab for the full instruments',
   '右上角的「仪表」，能看到飞机在想什么': '"Instruments", top right, shows what the plane is thinking',

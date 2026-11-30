@@ -1,6 +1,7 @@
 import { Vector3 } from 'three';
 import { PHYSICS } from '../config.js';
 import { makeDesign } from './fcsDesigns.js';
+import { RHO0 } from './atmosphere.js';
 
 export const LAWS = ['NORMAL', 'SAS', 'DIRECT'];
 /**
@@ -174,7 +175,9 @@ export class FlightControl {
   configure(type) {
     this.type = type;
     const f = type.fbw ?? {};
-    const wingAlpha = Math.min(...type.surfaces.filter((s) => s.name.startsWith('wing')).map((s) => s.stall - s.incidence));
+    const wings = type.surfaces.filter((s) => s.name.startsWith('wing'));
+    const wingAlpha = Math.min(...wings.map((s) => s.stall - s.incidence));
+    this.wing = wings.find((s) => s.stall - s.incidence === wingAlpha);       // the wing that sets the limit (its stall angle falls with Mach on some types)
     this.alphaMax0 = f.alphaMax ?? wingAlpha - 0.035;
     this.pMax0 = f.pMax ?? 1.8;
     this.takeoffMode = !!f.takeoff;   // unstable airframes need the computer on the runway too
@@ -184,7 +187,7 @@ export class FlightControl {
     this.vFloor = Math.min(25, 0.8 * type.trimSpeed);
     this.vDesign = 1.5 * type.trimSpeed;      // where C* is all load factor, and where fixed PID gains are right
     this.depOn = f.recovery !== false;        // at walking pace a gust is a 'sideslip': no departure logic
-    this.law = type.assist ? 'NORMAL' : 'DIRECT';
+    this.law = type.law ?? 'DIRECT';          // what the real aircraft has between stick and surface; the player can switch (L)
     this.applyDesign();
     this.reset();
   }
@@ -200,7 +203,7 @@ export class FlightControl {
   applyDesign() {
     if (!this.type) return;
     const d = this.design, f = this.type.fbw ?? {}, P = d.protect;
-    this.alphaMax = P.alphaMax ?? this.alphaMax0;
+    this.alphaMax = this.alphaLow = P.alphaMax ?? this.alphaMax0;
     this.pMax = d.roll.pMax ?? this.pMax0;
     this.gPos = P.gPos ?? this.maxG;
     this.gNeg = P.gNeg ?? -0.4 * this.maxG;
@@ -263,6 +266,12 @@ export class FlightControl {
     this.measure(dt);
     const t = Object.assign(this._t, fm.telemetry, this.rates);   // the laws see what the gyros (and filters) report
     this.faults(t, dt);
+    if (this.type.machStall && this.wing) {
+      // shocks separate the flow earlier the faster it goes: the stall angle falls with Mach (FlightModel.aeroBody), and a
+      // computer is programmed with that — its limit keeps the same share of what the wing has left
+      const M = Math.min(t.mach, 0.92), w = this.wing, k = (1 - 0.3 * smooth(0.45, 0.75, M)) * Math.sqrt(1 - M * M);
+      this.alphaMax = this.alphaLow * Math.max(0.2, (w.stall * k - w.incidence) / (w.stall - w.incidence));
+    }
     pr.alpha = pr.g = pr.bank = pr.att = pr.spd = pr.floor = pr.ovr = false;
     const ground = t.onGround || t.inWater;
     // Takeoff/landing mode (NORMAL only): on the wheels the stick commands pitch ATTITUDE
@@ -402,7 +411,8 @@ export class FlightControl {
           nz += clamp((Dp.speedStab * (t.airspeed - this.vTrim)) / this.vTrim, -0.6, 0.6);
         }
         if (P.overspeed !== 'off') {
-          const over = t.airspeed / (0.9 * fm.structure.vne) - 1;
+          // the structure's limit is a dynamic pressure (equivalent airspeed), the buffet limit a Mach number: at height it is Mach that comes first
+          const over = Math.max(t.airspeed * Math.sqrt(t.rho / RHO0) / (0.9 * fm.structure.vne), t.mach / (fm.type.mmo ?? 99)) - 1;
           if (over > 0) { const up = Math.min(1.5, 8 * over); nz = P.overspeed === 'hard' ? Math.max(nz, 1 + up) : nz + up; pr.spd = true; }
         }
         if (P.flare && t.agl < 15 && t.vs < -0.3) nz -= 0.15 * smooth(15, 4, t.agl);      // the last metres: it noses over, you flare

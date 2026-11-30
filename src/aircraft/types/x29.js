@@ -82,7 +82,7 @@ export default {
   maxG: 8,
   vne: 400,
   aeroelastic: { fh: 9, sweep: -0.52, kappa: 0.15 },   // 30° forward sweep; composite tailoring cuts the bend–twist coupling   // never-exceed speed (m/s): flutter beyond
-  assist: true,
+  law: 'NORMAL',     // as built: triplex fly-by-wire — nobody could fly it without
   fbw: { takeoff: true, alphaMax: 0.26, pMax: 3.2, kq: 7, kp: 7, kr: 3, damp: [3, 4, 2] },
   start: { speed: 160, agl: 2500 },   // test range altitude: a departure costs ~1 km
   eye: [0, 1.25, -3.7],

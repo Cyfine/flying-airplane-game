@@ -1,4 +1,4 @@
-// Every preset on every assisted aircraft: bench report + a hands-off minute + a few manoeuvres.
+// Every preset on every aircraft the fly-by-wire is tuned for (whether or not the real one had a computer): bench report + a hands-off minute + a few manoeuvres.
 // `node tools/fcs-presets.mjs [typeId…]`
 import { Vector3 } from 'three';
 import { FlightModel } from '../src/aircraft/FlightModel.js';
@@ -9,8 +9,9 @@ import { benchSync } from '../src/aircraft/FcsBench.js';
 const w = { iceFactor: 0, groundHeight: () => 0, groundNormal: (x, z, o) => o.set(0, 1, 0), waterHeight: () => 0, forEachTreeNear() {}, windAt: (x, y, z, o) => o.set(0, 0, 0) };
 const ids = process.argv.slice(2);
 const DEG = 180 / Math.PI;
+const TUNED = new Set(['trainer', 'glider', 'jet', 'seaplane', 'x29', 'flanker', 'ekranoplan', 'u2', 'gossamer']);   // the last two fly on cables as built, and keep their computer for whoever switches it on
 for (const T of AIRCRAFT) {
-  if (ids.length ? !ids.includes(T.id) : !T.assist) continue;
+  if (ids.length ? !ids.includes(T.id) : !TUNED.has(T.id)) continue;
   console.log(`\n${T.id}  (maxG ${T.maxG}, trim ${T.trimSpeed} m/s)`);
   for (const P of PRESETS) {
     const d = presetDesign(P.id);

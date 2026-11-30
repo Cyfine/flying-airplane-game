@@ -1,6 +1,6 @@
 {
   "name": "flying-airplane-2",
-  "version": "3.6.1",
+  "version": "3.7.0",
   "description": "A cute low-poly flight game on top of a serious flight-dynamics simulation.",
   "type": "module",
   "main": "src/main.js",
@@ -22,7 +22,8 @@
     "test:ase": "node tools/ase-check.mjs flanker 0.9",
     "bench": "node tools/bench.mjs",
     "test:impact": "node tools/impact-test.mjs",
-    "test:cockpit": "node tools/cockpit-test.mjs"
+    "test:cockpit": "node tools/cockpit-test.mjs",
+    "test:start": "node tools/start-test.mjs"
   },
   "keywords": [],
   "author": "",
