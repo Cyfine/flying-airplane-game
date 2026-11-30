@@ -139,6 +139,11 @@
   .toasts { position: fixed; top: 17%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; z-index: 4; }
   .toast { padding: 7px 16px; border-radius: 20px; background: var(--glass); backdrop-filter: blur(6px); border: 1px solid var(--line); font-size: 12px; animation: pop .35s cubic-bezier(.2,1.4,.4,1); transition: opacity .6s, transform .6s; max-width: 70vw; text-align: center; }
   .toast.out { opacity: 0; transform: translateY(-10px); }
+  .impact { position: fixed; left: 63%; top: 21%; transform: translateX(-50%); z-index: 4; pointer-events: none; padding: 10px 16px 11px; border-radius: 12px; background: var(--glass); backdrop-filter: blur(6px); border: 1px solid var(--line); font-size: 12px; line-height: 1.65; min-width: 300px; max-width: 88vw; }
+  .impact h4 { margin: 0 0 3px; font-size: 11px; font-weight: 600; color: var(--cyan); }
+  .impact .r { display: flex; gap: 18px; justify-content: space-between; } .impact .r span:first-child { opacity: .62; white-space: nowrap; } .impact .r span:last-child { text-align: right; }
+  @media (max-width: 900px) { .impact { left: 50%; top: 30%; min-width: 0; width: max-content; } }
+  body:not(.hud-pro) .impact { left: 50%; top: 41%; min-width: 0; text-align: center; background: var(--paper); color: var(--brown); border: 0; box-shadow: 0 3px 0 var(--edge); backdrop-filter: none; font: 500 14px/1.5 var(--toy); border-radius: 16px; }
   body:not(.hud-pro) .toasts { top: 13%; }
   body:not(.hud-pro) .bubble { top: 31%; }
   body:not(.hud-pro) .toast { background: var(--paper); color: var(--brown); border: 0; box-shadow: 0 3px 0 var(--edge); backdrop-filter: none; font: 500 14px var(--toy); }
@@ -162,6 +167,7 @@
   .btn.big { font-size: 22px; font-weight: 600; padding: 15px 52px; border-radius: 20px; box-shadow: 0 5px 0 var(--red-edge); }
   .btn.quiet { background: transparent; box-shadow: none; opacity: .7; } .btn.quiet:hover { opacity: 1; box-shadow: none; }
   .btn:disabled { opacity: .7; cursor: progress; transform: none; }
+  .btn.small { flex: none; min-width: 96px; font-size: 14px; padding: 8px 16px; border-radius: 11px; background: #f1e3d4; box-shadow: none; } .btn.small:hover { box-shadow: none; filter: brightness(.96); } .btn.small:active { box-shadow: none; }
   .btn:focus-visible, .toycard:focus-visible, .seg button:focus-visible, .round:focus-visible, .link:focus-visible, .sw:focus-visible, .menu input[type=range]:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; }
   .toy kbd, .start kbd, .menu kbd, .corner kbd, .bubble kbd { font: 500 11px/1.5 var(--toy); color: var(--brown); background: #fff; border: 1px solid var(--edge); border-bottom-width: 3px; border-radius: 6px; padding: 0 6px; }
 

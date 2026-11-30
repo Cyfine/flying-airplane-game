@@ -1,9 +1,10 @@
-# the Flying airplane · 3.4
+# the Flying airplane · 3.5
 
 A low-poly aeroplane over an infinite, season-cycling world, collecting energy orbs. It looks like a
 toy and is one — on top of a real flight-dynamics simulation: 6-DOF strip aerodynamics, fly-by-wire
 with a control-law workbench you can retune in flight, structural damage and aeroelasticity,
-terrain-driven wind, and a climate-coherent procedural world.
+terrain-driven wind, a climate-coherent procedural world, and ground that keeps the mark of
+whatever hits it.
 
 ```
 npm install
@@ -11,6 +12,7 @@ npm run build        # -> dist/  (static, no server logic)
 npm run serve        # http://localhost:8080
 npm run test:flight  # headless flight-model test bench (Node)
 npm run validate     # the simulation against published figures for the real aircraft
+npm run test:impact  # what each aircraft does to each kind of ground
 ```
 
 Playable build: https://cyfine.github.io/flying-airplane-game/ (deployed from `main` by
@@ -62,6 +64,64 @@ Measured with `npm run test:flight`:
   the air, so airspeed ≠ groundspeed and crosswinds are real.
 * **Total-energy variometer** for the sailplane: beeps on `d(h + v²/2g)/dt`, so pulling up
   doesn't fake a climb.
+
+## 3.5 — what a crash does to the ground
+
+A crash now leaves the scar its energy, angle and ground allow, and the scar stays: it is there
+when you fly back, and the next time you open the game (Settings → Impact scars → Smooth over).
+
+**How big.** Crater volume comes from the π-group scaling of impact cratering (Holsapple 1993, in
+the form and with the constants tabulated in Singer et al. 2020, arXiv:2008.10132, table S1):
+
+```
+π_V = K1 { π2 (ρ/δ)^((6ν−2−μ)/3μ) + [ K2 π3 (ρ/δ)^((6ν−2)/3μ) ]^((2+μ)/2) }^(−3μ/(2+μ))
+π_V = ρV/m     π2 = g·a/U²     π3 = Y/(ρU²)        U = the speed INTO the ground
+```
+
+| dive at cruise speed | energy | soil | sand | rock | 0.5 m of snow over soil |
+|---|---|---|---|---|---|
+| Albatross, 22 km/h | 2 kJ | — | 0.8 m, a dent | — | 0.6 m |
+| Aviator, 187 km/h | 1.2 MJ ≈ 0.3 kg TNT | 1.5 m wide, 0.3 deep | 3.1 × 0.5 | 0.7 × 0.1 | 3.6 m pan + a pit in the soil |
+| Delta, 414 km/h | 38 MJ ≈ 9 kg | 5.0 × 1.0 | 6.9 × 1.1 | 1.8 × 0.3 | 8.6 m pan + pit |
+| Flanker, 504 km/h | 219 MJ ≈ 52 kg | 8.7 × 1.8 | 10.8 × 1.8 | 3.4 × 0.5 | 14 m pan + pit |
+| Ekranoplan, 432 km/h | 1.9 GJ ≈ 454 kg | 16.7 × 3.5 | 20.0 × 3.3 | 5.1 × 0.7 | 27 m pan + pit |
+
+Those laws were measured at kilometres per second, where anything is a point source. An airframe at
+50 m/s is not, so each part couples to the ground only as far as the pressure it can exert (its
+crush strength plus its momentum flux δU²) exceeds the ground's strength: at 30 m/s onto soil the
+engine digs 60 litres and the airframe around it nothing. That coupling, the densities and crush
+strengths of the parts, and everything about snow (its depth included — the world only knows where
+snow is) are estimates of ours. Nothing here is validated against accident data.
+
+**Formula or simulation.**
+
+| | how | |
+|---|---|---|
+| Bowl, rim, blanket | computed once at the moment of impact | depth = 0.14–0.25 × diameter by ground; what is dug out comes down again around the rim, thinning as r⁻³ (volumes check in `npm run test:impact`); elongated and thrown downrange when it comes in flat |
+| Snow | layered | the snow crater is as wide as the law says but no deeper than the snow; what arrives shares its momentum with the snow under its footprint and digs into the ground below with what is left |
+| Wreckage | rigid bodies, as before | grip and bounce now depend on the ground; a piece that comes down hard digs its own pit by the same law, one that slides through snow or sand sinks until the ground carries it and leaves a track |
+| Ejecta | ballistic particles | thrown at 45° ± with √(g·r), so that they land where the blanket formula piles the soil up |
+| Water | cavity from the same law (water's constants) | crown, then the jet when the cavity closes after ≈√(R/g); rings are the Cauchy–Poisson solution, `k = g·t²/4r²`: dispersive, long waves first, wavelength set by the cavity |
+| Avalanche | parcels under the Voellmy friction law, `μ·g·cosθ + g·v²/(ξ·h)` | released by an impact on 28–55° snow at least 0.45 m deep; leaves the hollow where the slab lay and the deposit where it stopped (packed 250 → 450 kg/m³), takes trees with it. On a plain test slope it comes close to the Voellmy limit speed, stops on the runout and conserves its volume (`node tools/avalanche-test.mjs`) |
+| Rockfall | rigid bodies | boulders worked loose on rock steeper than 35° |
+| Trees | rigid bodies, as before | the ones inside the crater go with it; a large impact flattens the ones around |
+
+The scars are a list of analytic stamps (`world/Scars.js`): the height the physics stands on and the
+mesh you see are both the terrain plus their sum. A terrain cell (8 m) touched by a stamp is drawn
+as a 0.5 m grid instead (`world/scarMesh.js`), with the same shader. The record is kept in
+`localStorage` (up to 1000 stamps; the oldest crash goes first), and snow scars melt with the snow.
+
+With the full instruments a crash ends in an **impact report** (energy, TNT equivalent, angle,
+ground, crater, how much of the mass went in, how far the wreckage went, the avalanche if there was
+one); with the toy ones, in one line of it. Three knowledge cards go with it.
+
+`tools/impact-shots.py` crashes a chosen aircraft into a chosen kind of ground and photographs it.
+
+One old bug went with this: a first touch on the second physics substep was never examined for an
+impact, so about half of all hard arrivals were not called crashes until something else touched.
+
+What is **not** there: ice breaking under an impact, craters that fill with water, any change to
+the far (coarser) terrain meshes, and tracks from the aircraft's own wheels.
 
 ## 3.4 — four missing effects, and a check against the real aircraft
 

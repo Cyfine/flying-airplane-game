@@ -227,13 +227,18 @@ export class Airplane {
     this.hud?.shake(0.6);
   }
 
-  onCrash({ at, vel, angVel, overWater }) {
+  onCrash({ at, vel, velIn, angVel, overWater }) {
     const hasFuel = this.type.engine.kind !== 'none';
     const fuelScale = hasFuel ? 0.6 + this.fm.fuel / 100 * 0.6 : 0.15;
     const sizeScale = Math.cbrt(this.fm.mass / 900);
     const speedScale = Math.min(1.4, 0.5 + vel.length() / 60);
     this.effects.explosion(at, vel, (overWater ? 0.6 : 1) * fuelScale * speedScale * sizeScale, overWater);
-    if (overWater) this.water.addRipple(at.x, at.z, 2.5);
+    // the ground (or the water) takes its share first: crater, ejecta, whatever the impact sets loose
+    const hit = this.fm.partNames.filter((n) => this.fm.parts[n].attached).map((n) => ({ kind: n, mass: this.type.parts[n].mass }));
+    const rep = this.world.impacts?.crash({ at, vel: velIn ?? vel, parts: hit, overWater, fuel: hasFuel ? this.fm.fuel / 100 : 0 }) ?? null;
+    this.impact = rep;
+    if (rep?.water) this.hud?.cards.trigger('splash'); else if (rep?.crater) this.hud?.cards.trigger('crater');
+    if (overWater && !rep) this.water.addRipple(at.x, at.z, 2.5);
     this.audio?.explosion(overWater ? 0.7 : Math.min(1.3, 0.4 + fuelScale));
     this.hud?.shake(1.5);
     for (const name of this.fm.partNames) {
@@ -244,13 +249,24 @@ export class Airplane {
       const out = _o.subVectors(c, at);
       if (out.lengthSq() < 0.01) out.set(Math.random() - 0.5, 1, Math.random() - 0.5);
       out.normalize().multiplyScalar((6 + Math.random() * 10) * speedScale * (hasFuel ? 1 : 0.4)).add(_w.set(0, 4 + Math.random() * 6, 0));
-      v.multiplyScalar(0.55).add(out);
+      if (rep?.G) {
+        // off the ground: the normal speed mostly stays in the crater, friction takes its cut of the rest (a dive stops, a flat arrival slides on)
+        const n = rep.normal, vn = v.dot(n);
+        if (vn < 0) {
+          const e = 0.25 * rep.G.bounce;
+          v.addScaledVector(n, -vn);
+          const vt = v.length();
+          v.multiplyScalar(vt > 0.1 ? 0.85 * Math.max(0, 1 - 0.6 * rep.G.grip * (1 + e) * -vn / vt) : 0).addScaledVector(n, -vn * e);
+        } else v.multiplyScalar(0.85);
+        v.add(out);
+      } else v.multiplyScalar(0.55).add(out);
       const spin = angVel.clone().add(_w.set(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5).multiplyScalar(9));
       const burnable = hasFuel && !overWater;
       const body = this.spawnPartDebris(name, c, v, spin, {
         burn: !burnable ? (overWater ? 0.5 : 0) : (name === 'fuselage' || name === 'engine' ? 14 : name.startsWith('wing') ? 8 : 2),
       });
       p.attached = false;
+      if (body && rep) body.ev = rep.ev;
       if (name === 'fuselage') this.wreckFocus = body;
     }
     this.hud?.toast(overWater ? 'Splashdown — R to fly again' : `Crashed (${this.fm.crashReason}) — R to fly again`, 'bad');

@@ -96,6 +96,32 @@ export class Effects {
     }
   }
 
+  /** The crown thrown up around a cavity of radius R opening in the water: a ring of drops leaning outward, their speed set by √(gR). */
+  splashCrown(pos, R) {
+    const n = Math.round(Math.min(420, 50 + 60 * R)), c = Math.sqrt(9.81 * R), big = Math.min(2.2, 0.6 + R * 0.2);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, up = rnd(1.2, 2.6) * c, out = rnd(0.35, 0.9) * c;
+      _p.set(pos.x + Math.cos(a) * R * 0.7, pos.y + 0.2, pos.z + Math.sin(a) * R * 0.7);
+      _v.set(Math.cos(a) * out, up, Math.sin(a) * out);
+      this.alpha.emit(_p, _v, { life: rnd(0.9, 1.5) * 2 * up / 9.81, size: [rnd(0.5, 1.1) * big, rnd(1.6, 3.4) * big], c0: [0.92, 0.96, 1, 0.9], c1: [0.86, 0.91, 0.96, 0], drag: 0.25, gravity: 1, spin: rnd(-1, 1) });
+    }
+    for (let i = 0; i < n / 4; i++) {   // mist
+      _v.set(rnd(-1, 1) * c * 0.5, rnd(0.3, 1) * c * 0.5, rnd(-1, 1) * c * 0.5);
+      this.alpha.emit(_p.set(pos.x, pos.y + 0.5, pos.z), _v, { life: rnd(2.5, 5), size: [3 * big, 13 * big], c0: [0.9, 0.93, 0.96, 0.32], c1: [0.9, 0.93, 0.96, 0], drag: 1.1, gravity: 0.02, spin: 0 });
+    }
+  }
+
+  /** …and the column that shoots up from the middle when the cavity closes (a Worthington jet). */
+  splashJet(pos, R) {
+    const n = Math.round(Math.min(260, 30 + 40 * R)), c = Math.sqrt(9.81 * R), big = Math.min(2.2, 0.6 + R * 0.2);
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, r = Math.random() * 0.25 * R, up = rnd(1.5, 4.2) * c;
+      _p.set(pos.x + Math.cos(a) * r, pos.y + 0.2, pos.z + Math.sin(a) * r);
+      _v.set(Math.cos(a) * rnd(0, 0.18) * c, up, Math.sin(a) * rnd(0, 0.18) * c);
+      this.alpha.emit(_p, _v, { life: rnd(0.8, 1.2) * 2 * up / 9.81, size: [rnd(0.6, 1.2) * big, rnd(1.5, 3) * big], c0: [0.94, 0.97, 1, 0.92], c1: [0.88, 0.92, 0.97, 0], drag: 0.15, gravity: 1, spin: rnd(-1, 1) });
+    }
+  }
+
   /** Low-level spray: the plane's wake when skimming water. */
   spray(pos, vel, strength) {
     for (let i = 0; i < 3; i++) {

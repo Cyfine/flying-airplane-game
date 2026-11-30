@@ -13,6 +13,7 @@ import { World } from './world/World.js';
 import { installHaze, hazeLocal } from './world/Haze.js';
 import { Effects } from './fx/Effects.js';
 import { DebrisSystem } from './physics/Debris.js';
+import { ImpactSystem } from './physics/ImpactSystem.js';
 import { Airplane } from './aircraft/Airplane.js';
 import { AIRCRAFT, byId } from './aircraft/types/index.js';
 import { CameraRig, CAMERA_MODES } from './camera/CameraRig.js';
@@ -100,6 +101,13 @@ class Game {
     this.i18n = { missing, guessed };                                       // strings that reached the screen without an English entry
     this.hud = new Hud(document.body);
     this.audio = new AudioEngine('music/');
+    // what hits the ground marks it: craters, tracks, slides (and remembers them between visits)
+    this.impacts = new ImpactSystem({
+      world: this.world, terrain: this.terrain, effects: this.effects, debris: this.debris, water: this.water, audio: this.audio, seed: WORLD.seed,
+      notify: (kind, data) => this.onImpactNotice(kind, data),
+    });
+    this.world.impacts = this.impacts;
+    this.debris.impacts = this.impacts;
     let saved = null;
     try { saved = localStorage.getItem('aircraft'); } catch { /* storage unavailable */ }
     if (lockedReason(byId(saved), this.settings)) saved = null;
@@ -111,6 +119,7 @@ class Game {
     this.menu = new Menu(document.body, this.settings, {
       types: AIRCRAFT, currentType: () => this.plane.type.id,
       onRespawn: () => this.respawn(), onAircraft: (id) => this.selectType(id),
+      onSmooth: () => { const n = this.terrain.scars.count; this.impacts.clear(); this.hud.toast(n ? Tf`抹平了 ${n} 处痕迹` : '地面本来就是平的', 'info'); },
     });
     this.menu.onClose = () => { if (this.state === 'paused') { this.state = 'playing'; this.last = performance.now(); this.audio.setPaused(false); } };
     this.hud.$('bMenu').addEventListener('click', (e) => { e.stopPropagation(); this.openMenu('main'); });
@@ -622,6 +631,24 @@ class Game {
       if (this.ghost.fm.type !== this.plane.type) this.setGhost(this.ghostId); else this.ghost.step(dt, this.plane.fm);
     }
     this.debris.step(dt);
+    this.impacts.update(dt);
+    if ((this._melt = (this._melt ?? 0) + dt) > 6) { this._melt = 0; this.impacts.melt(); }
+  }
+
+  /** The ground itself did something: a slab released, a slope shed its rocks. */
+  onImpactNotice(kind, d) {
+    if (kind === 'slide') {
+      this.audio.burst({ dur: 7, gain: 0.5, f0: 260, f1: 50, type: 'lowpass' });
+      this.hud.toast('雪崩！撞击压垮了雪坡', 'bad');
+      this.hud.cards.trigger('slide');
+      this.hud.shake(0.5);
+    } else if (kind === 'slideEnd') {
+      this.hud.toast(Tf`雪崩停了：跑了 ${Math.round(d.run)} m，最快 ${Math.round(d.vmax * 3.6)} km/h，${Math.round(d.mass / 1000)} 吨雪`, 'info');
+    } else if (kind === 'rockfall') {
+      this.audio.burst({ dur: 2.5, gain: 0.35, f0: 500, f1: 80, type: 'lowpass' });
+      this.hud.toast('落石！撞松了陡坡上的石头', 'warn');
+      this.hud.cards.trigger('slide');
+    }
   }
 
   /** Ground-proximity warning: integrate the current trajectory 4 s ahead. */
@@ -769,6 +796,7 @@ class Game {
     this.updateForceArrows();
     this.hud.update({ plane: this.plane, camera: this.camera, seasons: this.seasons, warnings: this.warnings, camName: CAMERA_MODES[this.rig.mode], dt });
 
+    if (this.debugCam) { this.camera.position.fromArray(this.debugCam.pos); this.camera.lookAt(...this.debugCam.look); }   // tools: look at a spot from a fixed place
     this.pipeline.render(this.scene, this.camera);
     this.pipeline.adapt(dt * 1000);
 

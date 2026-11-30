@@ -27,6 +27,7 @@ uniform float uTime;
 uniform float uWaves;
 uniform float uIce;
 uniform vec4 uRipples[${MAX_RIPPLES}];
+uniform float uRipK[${MAX_RIPPLES}];
 const int NG = ${GEO};
 const int NW = ${WAVES.length};
 const vec4 W_DIR_LEN[NW] = vec4[NW](${WAVES.map((w) => `vec4(${w[0].toFixed(4)}, ${w[1].toFixed(4)}, ${w[2].toFixed(2)}, ${w[3].toFixed(3)})`).join(', ')});
@@ -50,20 +51,25 @@ vec3 gerstner(vec2 p, float amp) {
   return d;
 }
 
-// Expanding ring ripples from splashes and the low-flying wake.
+// Rings from splashes and the low-flying wake: the deep-water answer to a point disturbance
+// (Cauchy–Poisson). Water waves are dispersive, ω² = g·k, so at time t the wavenumber found at
+// distance r is k = g·t² / (4·r²) and the phase is g·t² / (4·r): long waves lead, short ones
+// trail, and the ring pattern keeps stretching. A splash of a given size puts its energy into
+// wavelengths near that size (k0), which travel at the group speed ½√(g/k0); amplitude falls as 1/r.
 float ripples(vec2 p, float open, out float crest) {
   float h = 0.0;
   crest = 0.0;
   for (int i = 0; i < ${MAX_RIPPLES}; i++) {
     vec4 r = uRipples[i];
-    float age = uTime - r.z;
-    if (r.w <= 0.0 || age < 0.0 || age > 7.0) continue;
-    float dist = length(p - r.xy);
-    float front = age * 7.0;
-    float x = dist - front;
-    float env = exp(-x * x / (3.0 + age * 3.0)) * exp(-age * 0.6) * r.w * open;
-    h += env * sin(x * 1.1);
-    crest += env * smoothstep(0.3, 1.0, sin(x * 1.1));
+    float age = uTime - r.z, k0 = uRipK[i];
+    float life = 4.0 + 9.0 / sqrt(k0);
+    if (r.w <= 0.0 || age < 0.03 || age > life) continue;
+    float dist = max(length(p - r.xy), 0.3);
+    float lk = log(9.81 * age * age / (4.0 * dist * dist * k0));
+    float env = exp(-lk * lk * 1.2) * (1.0 - smoothstep(0.6 * life, life, age)) * r.w * open / (1.0 + k0 * dist * 0.2);
+    float c = cos(9.81 * age * age / (4.0 * dist));
+    h += env * c;
+    crest += env * smoothstep(0.3, 1.0, c);
   }
   return h;
 }
@@ -72,7 +78,7 @@ float ripples(vec2 p, float open, out float crest) {
 export class Water {
   constructor(seasonUniforms) {
     this.ripples = Array.from({ length: MAX_RIPPLES }, () => new Vector4(0, 0, -100, 0));
-    this.rippleHead = 0;
+    this.rippleK = new Array(MAX_RIPPLES).fill(1);
     this.u = seasonUniforms;
 
     /** Perched lakes (crater lakes, plateau lakes): discs of the same water at their own level. */
@@ -85,7 +91,7 @@ export class Water {
       uZenith: seasonUniforms.uZenith, uHorizon: seasonUniforms.uHorizon,
       uSun: seasonUniforms.uSun, uSunDir: seasonUniforms.uSunDir,
       uDeep: seasonUniforms.uWaterDeep, uShallow: seasonUniforms.uWaterShallow,
-      uRipples: { value: this.ripples },
+      uRipples: { value: this.ripples }, uRipK: { value: this.rippleK },
       tScene: { value: null }, tDepth: { value: null },
       uResolution: { value: new Vector2(1, 1) },
       uNear: { value: 1 }, uFar: { value: 10000 },
@@ -315,10 +321,21 @@ export class Water {
     return h;
   }
 
-  addRipple(x, z, strength) {
-    const r = this.ripples[this.rippleHead];
-    this.rippleHead = (this.rippleHead + 1) % MAX_RIPPLES;
-    r.set(x, z, this.u.uTime.value, Math.min(strength, 2.5));
+  /**
+   * @param strength amplitude near the source (m)   @param size radius of what made it (m): sets the wavelength, ≈ 2.2 × size.
+   * Callers that only know "how hard" get a size to match. Takes the slot of the ring with the least left in it.
+   */
+  addRipple(x, z, strength, size) {
+    if (size === undefined) { size = 0.5 + 1.2 * strength; strength = 0.25 * Math.min(strength, 2.5); }
+    const k0 = 2 * Math.PI / (2.2 * Math.max(0.4, size)), now = this.u.uTime.value;
+    let slot = 0, least = Infinity;
+    for (let i = 0; i < MAX_RIPPLES; i++) {
+      const r = this.ripples[i], life = 4 + 9 / Math.sqrt(this.rippleK[i]), age = now - r.z;
+      const left = r.w <= 0 || age > life ? 0 : r.w * (1 - age / life);
+      if (left < least) { least = left; slot = i; }
+    }
+    this.ripples[slot].set(x, z, now, strength);
+    this.rippleK[slot] = k0;
   }
 
   update(camera, fog) {

@@ -41,7 +41,8 @@ const TEMPLATE = /* html */ `
         <div class="grp"><h3>界面</h3>
           <div class="set"><label>语言 Language</label><div class="seg" data-key="lang"><button data-v="en" lang="en">English</button><button data-v="zh" lang="zh-CN">中文</button></div></div>
           <div class="set"><label>仪表</label><div class="seg" data-key="hud"><button data-v="simple">简单</button><button data-v="pro">完整仪表</button></div></div>
-          <div class="set"><label for="sCards">知识卡<small>完整仪表下，遇到相关情况时讲原理</small></label><input type="checkbox" class="sw" id="sCards" data-key="cards"></div></div>
+          <div class="set"><label for="sCards">知识卡<small>完整仪表下，遇到相关情况时讲原理</small></label><input type="checkbox" class="sw" id="sCards" data-key="cards"></div>
+          <div class="set"><label>撞击痕迹<small>坑、犁沟和雪崩留在世界里，下次来还在</small></label><button class="btn small" data-act="smooth">抹平</button></div></div>
       </div>
       <div class="bar"><button class="btn quiet" data-reset>恢复默认</button><button class="btn" data-back>返回</button></div>
     </section>
@@ -86,7 +87,7 @@ const TEMPLATE = /* html */ `
 const pct = (v) => `${Math.round(v * 100)}`;
 
 export class Menu {
-  constructor(root, settings, { types, onRespawn, onAircraft, currentType }) {
+  constructor(root, settings, { types, onRespawn, onAircraft, currentType, onSmooth }) {
     root.insertAdjacentHTML('beforeend', TEMPLATE);
     this.el = document.getElementById('menu');
     this.settings = settings;
@@ -106,6 +107,7 @@ export class Menu {
       else if ('reset' in b.dataset) settings.reset();
       else if (b.dataset.act === 'resume') this.close();
       else if (b.dataset.act === 'respawn') { this.close(); onRespawn(); }
+      else if (b.dataset.act === 'smooth') onSmooth?.(b);
     });
     // settings widgets → settings
     this.el.querySelectorAll('.seg').forEach((seg) => seg.addEventListener('click', (e) => {

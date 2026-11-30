@@ -5,7 +5,9 @@ import { WORLD } from '../config.js';
 import { createHeightfield, sampleGrid } from './heightfield.js';
 import { buildChunk, buildMap } from './chunkBuilder.js';
 import { TREE_SHAPES } from './TreeField.js';
-import { SEASONAL_GLSL, EVERGREEN, EVERGREEN_SNOWLINE } from './Seasons.js';
+import { SEASONAL_GLSL, EVERGREEN, EVERGREEN_SNOWLINE, seasonal } from './Seasons.js';
+import { ScarField } from './Scars.js';
+import { SCAR_N, buildScarCell, mergeScarCells, setCellHidden } from './scarMesh.js';
 
 /**
  * Levels of detail: the same world function sampled at 8 m, 32 m, 128 m and 512 m.
@@ -28,7 +30,7 @@ const lin = (hex) => { const c = new Color(hex); return `vec3(${c.r.toFixed(4)},
  * only from high above the finest level do they shrink below that, and there the shading blends
  * over to the smooth normal, so the ground looks painted instead of grainy.
  */
-function makeTerrainMaterial(u, hole, cell, pix) {
+function makeTerrainMaterial(u, hole, cell, pix, scar = false) {
   const mat = new MeshLambertMaterial();
   mat.onBeforeCompile = (shader) => {
     for (const k of ['uGrassA', 'uGrassB', 'uSand', 'uRock', 'uSnow', 'uSnowLine', 'uSnowCover', 'uLeafA', 'uLeafB', 'uPine', 'uTime']) shader.uniforms[k] = u[k];
@@ -39,6 +41,7 @@ function makeTerrainMaterial(u, hole, cell, pix) {
       .replace('#include <common>', `#include <common>
         attribute vec4 aBiomeA;   // arid, red rock, basalt, lava
         attribute vec4 aBiomeB;   // snow-line shift, lush, woods, pine share
+        ${scar ? 'attribute vec4 aScar;     // scarred ground: the colour laid bare, and how much of it shows\n        attribute vec2 aCell;     // centre of the 8 m cell this fine facet belongs to: it takes that cell\'s grain, not its own' : ''}
         uniform vec3 uGrassA, uGrassB, uSand, uRock, uSnow, uLeafA, uLeafB, uPine;
         uniform float uSnowLine, uSnowCover;
         flat varying vec3 vBiome;
@@ -57,8 +60,9 @@ function makeTerrainMaterial(u, hole, cell, pix) {
         float snowL = mix(${EVERGREEN_SNOWLINE.toFixed(1)}, uSnowLine, ssn), snowC = uSnowCover * ssn;
         float camDist = distance(wp, cameraPosition);
         float grain = 1.0 - smoothstep(700.0, 2400.0, camDist);          // facet-to-facet variation, only where the facets are small and near
-        float j1 = mix(0.5, h21(floor(wp.xz / 8.0)), grain);
-        float j2 = mix(0.5, h21(floor(wp.xz / 8.0) + 17.0), grain);
+        vec2 jc = floor(${scar ? 'aCell' : 'wp.xz'} / 8.0);
+        float j1 = mix(0.5, h21(jc), grain);
+        float j2 = mix(0.5, h21(jc + 17.0), grain);
         float slope = 1.0 - normal.y;
         float arid = aBiomeA.x, red = aBiomeA.y, dark = aBiomeA.z;
         float shift = aBiomeB.x * 2800.0 - 700.0, lush = aBiomeB.y, woods = aBiomeB.z;
@@ -95,6 +99,7 @@ function makeTerrainMaterial(u, hole, cell, pix) {
         snow = max(snow, snowC * (1.0 - smoothstep(700.0, 1400.0, shift)) * smoothstep(0.55, 0.3, slope) * step(1.0, hy));
         c = mix(c, uSnow * (0.95 + 0.05 * j1), clamp(snow, 0.0, 1.0));
         c *= mix(0.62, 1.0, smoothstep(-6.0, 0.5, hy));     // wet sand / lake bed
+        ${scar ? 'c = mix(c, aScar.rgb, aScar.a);' : ''}
         vLava = aBiomeA.w;
         vBiome = mix(c, vec3(0.02, 0.012, 0.01), vLava);
         vBiomeS = vBiome;`);
@@ -121,7 +126,7 @@ function makeTerrainMaterial(u, hole, cell, pix) {
         float churn = sin(uTime * 1.1 + vWxz.x * 0.043 + vWxz.y * 0.061) * sin(uTime * 0.7 - vWxz.x * 0.071 + vWxz.y * 0.029);   // slow convection cells, crust and glow
         totalEmissiveRadiance += vec3(5.0, 1.15, 0.12) * vLava * (0.55 + 0.45 * churn);`);
   };
-  mat.customProgramCacheKey = () => 'terrain6';
+  mat.customProgramCacheKey = () => (scar ? 'terrain7s' : 'terrain7');
   return mat;
 }
 
@@ -148,6 +153,11 @@ export class Terrain {
       return { ...cfg, lod, chunks: new Map(), pending: new Map(), hole, material: makeTerrainMaterial(seasonUniforms, hole, cfg.size / cfg.seg, this.pixelAngle) };
     });
     this.chunks = this.levels[0].chunks;
+    /** What has been done to the ground since: craters, furrows, slides (see Scars.js). */
+    this.scars = new ScarField(this.size, this.seg);
+    this.scarMaterial = makeTerrainMaterial(seasonUniforms, this.levels[0].hole, this.cell / SCAR_N, this.pixelAngle, true);
+    this.seasonUniforms = seasonUniforms;
+    this.heightfield.setPitch(this.cell);
     this.maxLod = LODS.length - 1;
     this.nextId = 1;
     this.inFlight = 0;
@@ -177,6 +187,7 @@ export class Terrain {
   /** Request chunks nearest-first across all levels; drop chunks outside the unload radius; move the LOD holes. */
   update(fx, fz, budget = 6) {
     this.pump();
+    this.refreshScars();
     const wanted = [];
     for (const L of this.levels) {
       if (L.lod > this.maxLod) { for (const [k, c] of L.chunks) this.unload(L, k, c); continue; }
@@ -314,24 +325,109 @@ export class Terrain {
         x: d.trees[i], y: d.trees[i + 1], z: d.trees[i + 2], scale: s, rot: d.trees[i + 4], type, rand: d.trees[i + 6],
         h: shape.height * s, canopy: shape.canopy * s, trunk: shape.trunk * s, alive: true, slot: null,
       };
+      if (this.scars.treeGone(t.x, t.z)) continue;
       if (this.treeField.add(t)) trees.push(t);
     }
     L.chunks.set(k, { cx: d.cx, cz: d.cz, mesh, heights: d.lod === 0 ? d.heights : null, trees, maxH: d.maxH });
+    if (d.lod === 0) { const cells = this.scars.chunks.get(k); if (cells) for (const idx of cells.keys()) this.scars.mark(k, idx); }
   }
 
   unload(L, k, c) {
     this.scene.remove(c.mesh);
     c.mesh.geometry.dispose();
+    if (c.scarMesh) { this.scene.remove(c.scarMesh); c.scarMesh.geometry.dispose(); }
     for (const t of c.trees) if (t.alive) this.treeField.remove(t);
     L.chunks.delete(k);
   }
 
-  /** Exact height of the rendered surface (falls back to the analytic field off-grid). */
+  /** Exact height of the rendered surface (falls back to the analytic field off-grid), scars included. */
   groundHeight(x, z) {
+    const cx = Math.floor(x / this.size), cz = Math.floor(z / this.size), k = key(cx, cz);
+    const c = this.chunks.get(k), lx = x - cx * this.size, lz = z - cz * this.size;
+    const h = c ? sampleGrid(c.heights, this.seg, this.cell, lx, lz) : this.heightfield.height(x, z);
+    if (!this.scars.count) return h;
+    const cells = this.scars.chunks.get(k);
+    if (!cells) return h;
+    const i = Math.min(this.seg - 1, Math.floor(lx / this.cell)), j = Math.min(this.seg - 1, Math.floor(lz / this.cell));
+    return h + this.scars.heightIn(cells, j * this.seg + i, x, z);
+  }
+
+  /** The ground as generated, before anything hit it. `c`: the chunk, if the caller has it. */
+  baseHeight(x, z, c) {
     const cx = Math.floor(x / this.size), cz = Math.floor(z / this.size);
-    const c = this.chunks.get(key(cx, cz));
+    if (!c || c.cx !== cx || c.cz !== cz) c = this.chunks.get(key(cx, cz));
     if (!c) return this.heightfield.height(x, z);
     return sampleGrid(c.heights, this.seg, this.cell, x - cx * this.size, z - cz * this.size);
+  }
+
+  /** Rebuild the fine meshes of scarred cells whose stamps changed (a chunk or two per frame). */
+  refreshScars(budget = 2) {
+    const S = this.scars;
+    if (!S.dirty.size) return;
+    const now = performance.now();
+    for (const [k, set] of S.dirty) {
+      const c = this.chunks.get(k);
+      if (!c) { S.dirty.delete(k); continue; }             // not loaded: its cells are marked again when it is
+      if (now - (c.scarT ?? -1e9) < 50) continue;            // a wreck sliding through adds a groove every few frames
+      if (budget-- <= 0) break;
+      S.dirty.delete(k);
+      c.scarT = now;
+      const cells = S.chunks.get(k);
+      c.scarCells ??= new Map();
+      for (const idx of set) {
+        const list = cells?.get(idx);
+        if (list) c.scarCells.set(idx, buildScarCell(this, c, this.size, idx, list));
+        else c.scarCells.delete(idx);
+        setCellHidden(c.mesh.geometry, c.heights, this.seg, idx, !!list);
+      }
+      if (c.scarMesh) { this.scene.remove(c.scarMesh); c.scarMesh.geometry.dispose(); c.scarMesh = null; }
+      this.stats.scarMs = performance.now() - now;
+      if (!c.scarCells.size) continue;
+      const geo = mergeScarCells([...c.scarCells.values()]);
+      geo.boundingSphere = c.mesh.geometry.boundingSphere.clone();
+      const m = new Mesh(geo, this.scarMaterial);
+      m.position.copy(c.mesh.position);
+      m.receiveShadow = true;
+      m.matrixAutoUpdate = false;
+      m.updateMatrix();
+      this.scene.add(m);
+      c.scarMesh = m;
+    }
+  }
+
+  /**
+   * What the ground is made of at (x, z), by the same rules the terrain shader paints it with:
+   * { kind: 'soil' | 'sand' | 'rock' | 'snow' | 'lava', under: what lies below the snow, snowDepth (m), slope (rad), height }.
+   * Snow depth is ours to choose (the shader only knows where snow is): thin winter cover low down, up to two metres on the high slopes.
+   */
+  groundAt(x, z, out = {}) {
+    const cx = Math.floor(x / this.size), cz = Math.floor(z / this.size);
+    const c = this.chunks.get(key(cx, cz));
+    let arid, dark, lava, shift, lush;
+    if (c) {
+      const A = c.mesh.geometry.attributes.aBiomeA.array, B = c.mesh.geometry.attributes.aBiomeB.array;
+      const vi = (Math.round((z - cz * this.size) / this.cell) * (this.seg + 1) + Math.round((x - cx * this.size) / this.cell)) * 4;
+      arid = A[vi] / 255; dark = A[vi + 2] / 255; lava = A[vi + 3] / 255; shift = B[vi] / 255 * 2800 - 700; lush = B[vi + 1] / 255;
+    } else {
+      this.heightfield.sampleAttr(x, z);
+      [arid, , dark, lava, shift, lush] = this.heightfield.attr;
+    }
+    const h = this.baseHeight(x, z, c);
+    this.groundNormal(x, z, _v);
+    const slope = 1 - _v.y, u = this.seasonUniforms, ssn = seasonal(x, z);
+    const st = (a, b, v) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const line = EVERGREEN_SNOWLINE + (u.uSnowLine.value - EVERGREEN_SNOWLINE) * ssn + shift;
+    let snow = st(line - 15, line + 15, h) * (1 - st(0.38, 0.58, slope - 0.09 * st(line, line + 500, h)));
+    snow = Math.max(snow, u.uSnowCover.value * ssn * (1 - st(700, 1400, shift)) * st(0.55, 0.3, slope) * (h >= 1 ? 1 : 0));
+    const rocky = Math.min(1, st(0.26, 0.4, slope - lush * 0.22) + st(240, 360, h - shift) * 0.6);
+    const grassy = st(2, 6.5, h) * (1 - st(0.55, 0.95, arid));
+    const under = rocky > 0.5 ? 'rock' : grassy < 0.5 || dark > 0.5 ? 'sand' : 'soil';
+    out.kind = lava > 0.5 ? 'lava' : snow > 0.5 ? 'snow' : under;
+    out.under = under;
+    out.snowDepth = snow > 0.5 ? 0.35 + 0.25 * snow + 1.4 * st(line, line + 400, h) : 0;
+    out.slope = Math.acos(Math.min(1, Math.max(-1, _v.y)));
+    out.height = h;
+    return out;
   }
 
   groundNormal(x, z, out) {

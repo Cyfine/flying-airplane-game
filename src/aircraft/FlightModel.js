@@ -373,7 +373,9 @@ export class FlightModel {
     this.state = 'crashed';
     this.crashReason = reason;
     const overWater = this.world.waterHeight(this.pos.x, this.pos.z) > this.world.groundHeight(this.pos.x, this.pos.z) && this.world.iceFactor < 0.7;
-    this.events.crash?.({ at: at ? at.clone() : this.pos.clone(), vel: this.vel.clone(), angVel: this.angVel.clone(), overWater });
+    // velIn: what it had when it last flew free, if that was a moment ago (what the ground was hit with); vel: what is left of it now
+    const velIn = this._velIn && this._velInAge < 0.3 ? this._velIn.clone() : this.vel.clone();
+    this.events.crash?.({ at: at ? at.clone() : this.pos.clone(), vel: this.vel.clone(), velIn, angVel: this.angVel.clone(), overWater });
   }
 
   // ---------------------------------------------------------------- simulation
@@ -838,7 +840,7 @@ export class FlightModel {
       if (solidWater && surface === water) _n.set(0, 1, 0); else w.groundNormal(p.x, p.z, _n);
       const vn = vp.dot(_n);
       const firstTouch = !pr.contact;
-      pr.contact = true;
+      pr.contact = pr.contact || detectImpacts;      // a touch on a later substep is still a first touch when impacts are next looked at
 
       if (pr.kind === 'gear' || pr.kind === 'tail' || pr.kind === 'nose') {
         if (firstTouch && detectImpacts) {
@@ -890,6 +892,8 @@ export class FlightModel {
     this.telemetry.gearLoad = gearLoad;
     this.telemetry.onGround = anyContact;
     this.telemetry.inWater = wet;
+    // the velocity it arrived with: the gear and the belly take speed off in the few steps before a crash is called
+    if (!anyContact && !wet) { (this._velIn ??= new Vector3()).copy(this.vel); this._velInAge = 0; } else this._velInAge = (this._velInAge ?? 1) + this._h;
   }
 
   floatForces(pr, p, vp, depth, fwdW) {

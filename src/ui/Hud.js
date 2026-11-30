@@ -30,6 +30,7 @@ const TEMPLATE = /* html */ `
 <div class="fpm" id="hFpm"><i></i></div>
 <div class="warn" id="hWarn"></div>
 <div class="toasts" id="hToasts"></div>
+<div class="impact" id="hImpact" hidden></div>
 <div class="card" id="hCard"></div>
 
 <div class="fma" id="pFma" aria-live="polite"><b id="fmaLaw" class="law normal">NORMAL</b><span id="fmaAct"></span></div>
@@ -103,7 +104,7 @@ export class Hud {
     this.$ = $;
     this.el = {
       score: $('hScore'), fuel: $('hFuel'), fuelLbl: $('hFuelLbl'), season: $('hSeasonBar'), seasonLbl: $('hSeasonLbl'),
-      fpm: $('hFpm'), warn: $('hWarn'), toasts: $('hToasts'), perf: $('hPerf'), start: $('hStart'), go: $('hGo'),
+      fpm: $('hFpm'), warn: $('hWarn'), toasts: $('hToasts'), impact: $('hImpact'), perf: $('hPerf'), start: $('hStart'), go: $('hGo'),
       header: $('header'), planes: $('hPlanes'), lab: $('lab'), labPlot: $('labPlot'),
       bubble: $('tBubble'), spd: $('tSpd'), alt: $('tAlt'), thr: $('tThr'), thrG: $('tThrG'), mfd: $('mfdC'),
     };
@@ -188,6 +189,50 @@ export class Hud {
     this.el.toasts.appendChild(t);
     setTimeout(() => t.classList.add('out'), 2600);
     setTimeout(() => t.remove(), 3300);
+  }
+
+  /**
+   * What the crash did to the ground, in numbers: one friendly line with the toy instruments, the full account with the real ones.
+   * Redrawn only when something in it changes (the wreckage is still sliding, the avalanche still running).
+   */
+  updateImpact(plane) {
+    const el = this.el.impact, r = plane.crashed ? plane.impact : null;
+    if (!r || r.ground === 'air') { if (!el.hidden) { el.hidden = true; el.textContent = ''; this._impactKey = ''; } return; }
+    const s = r.slide;
+    const key = [this.mode, r.ev, Math.round(r.trail), r.pieces, s ? Math.round(s.run ?? 0) + (s.done ? 'd' : '') : '', document.documentElement.lang].join('|');
+    if (key === this._impactKey) return;
+    this._impactKey = key;
+    const n = (v) => (v < 9.95 ? v.toFixed(1) : String(Math.round(v)));
+    const tnt = r.tnt >= 1 ? `${n(r.tnt)} kg` : `${Math.max(1, Math.round(r.tnt * 1000))} g`;
+    const energy = r.energy >= 1e5 ? `${n(r.energy / 1e6)} MJ` : `${n(r.energy / 1e3)} kJ`;
+    const GROUND = { soil: '土', sand: '沙', rock: '岩石', snow: '雪', water: '水', lava: '熔岩' };
+    const c = r.crater, rows = [];
+    el.textContent = '';
+    if (this.mode !== 'pro') {
+      const line = c ? Tf`砸出一个 ${n(c.width)} m 宽、${n(c.depth)} m 深的坑，相当于 ${tnt} TNT` : r.water ? Tf`入水：这一下相当于 ${tnt} TNT` : Tf`这一下相当于 ${tnt} TNT，可地面比飞机硬，没砸出坑`;
+      el.append(Object.assign(document.createElement('div'), { textContent: line }));
+      if (s) el.append(Object.assign(document.createElement('div'), { textContent: s.done ? Tf`还引发了一场雪崩：${Math.round(s.mass / 1000)} 吨雪滑了 ${Math.round(s.run)} m` : Tf`还引发了一场雪崩：${Math.round(s.mass / 1000)} 吨雪正在往下滑` }));
+      el.hidden = false;
+      return;
+    }
+    rows.push(['能量', `${energy} ≈ ${tnt} TNT`]);
+    rows.push(['速度 · 角度', `${Math.round(r.speed * 3.6)} km/h · ${Math.round(r.angle * 57.3)}°`]);
+    rows.push(['地面', r.ground === 'snow' ? Tf`雪 ${n(r.snowDepth)} m，下面是${T(GROUND[r.under] ?? '土')}` : T(GROUND[r.ground] ?? r.ground)]);
+    if (r.water) rows.push(['水中空腔', Tf`半径 ${n(r.cavity.R)} m`]);
+    else if (c) { rows.push(['坑', Tf`宽 ${n(c.width)} × 长 ${n(c.length)} × 深 ${n(c.depth)} m`]); rows.push(['挖走', Tf`${n(c.volume)} m³ · ${n(r.moved / 1000)} 吨`]); }
+    else if (r.ground !== 'lava') rows.push(['坑', '没砸出坑：机身比地面软']);
+    if (!r.water && r.ground !== 'lava') rows.push(['扎进地面的', Tf`${Math.round(r.coupled * 100)}% 的质量`]);
+    if (r.pieces) rows.push(['残骸', Tf`${r.pieces} 块，最远 ${Math.round(r.trail)} m`]);
+    if (r.trees) rows.push(['树', Tf`倒了 ${r.trees} 棵`]);
+    if (r.rocks) rows.push(['落石', Tf`${r.rocks} 块`]);
+    if (s) rows.push(['雪崩', s.done ? Tf`${Math.round(s.mass / 1000)} 吨雪，跑了 ${Math.round(s.run)} m，最快 ${Math.round(s.vmax * 3.6)} km/h` : Tf`${Math.round(s.mass / 1000)} 吨雪，还在滑……`]);
+    el.append(Object.assign(document.createElement('h4'), { textContent: '撞击报告' }));
+    for (const [k, v] of rows) {
+      const row = Object.assign(document.createElement('div'), { className: 'r' });
+      row.append(Object.assign(document.createElement('span'), { textContent: k }), Object.assign(document.createElement('span'), { textContent: v }));
+      el.append(row);
+    }
+    el.hidden = false;
   }
 
   // ---------------------------------------------------------------- stability lab
@@ -282,6 +327,7 @@ export class Hud {
     else if (!crashed && warnings.overstress) w = 'OVERSTRESS';
     e.warn.textContent = w;
     e.warn.className = 'warn' + (w ? ' on' : '');
+    this.updateImpact(plane);
     if (this.mode !== 'pro') {
       const engineless = fm.engine.kind === 'none';
       let txt = '', kind = '';

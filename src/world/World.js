@@ -33,15 +33,19 @@ export class World {
   groundNormal(x, z, out) { return this.terrain.groundNormal(x, z, out); }
   waterHeight(x, z) { return this.water.heightAt(x, z); }
   forEachTreeNear(x, z, r, fn) { this.terrain.forEachTreeNear(x, z, r, fn); }
+  /** What the ground is made of here (see Terrain.groundAt). */
+  groundAt(x, z, out) { return this.terrain.groundAt(x, z, out); }
 
-  /** Swap an instanced tree for a free rigid body that topples in the direction of impact. */
-  breakTree(tree, vel) {
+  /** Swap an instanced tree for a free rigid body that topples in the direction of impact (`swept`: carried off, nothing left to topple). */
+  breakTree(tree, vel, swept = false) {
+    tree.alive = false;
     this.treeField.remove(tree);
+    this.terrain.scars.killTree(tree.x, tree.z);        // it stays down when the chunk comes back
     this.brokenTrees++;
     const u = this.seasons.uniforms;
     const leaf = tree.type === 1 ? u.uPine.value : (tree.rand > 0.55 ? u.uLeafB.value : u.uLeafA.value);
     this.effects.foliageBurst(new Vector3(tree.x, tree.y + tree.h * 0.6, tree.z), vel, new Color().copy(leaf));
-    if (!this.debris) return;
+    if (!this.debris || swept) return;
     const mesh = new Mesh(this.treeGeo[tree.type], this.treeMat[tree.type]);
     mesh.scale.setScalar(tree.scale);
     mesh.position.y = -tree.h / 2;

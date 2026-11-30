@@ -27,6 +27,8 @@ class Body {
     this.burn = o.burn ?? 0;
     this.burnPoint = o.burnPoint ?? new Vector3();
     this.kind = o.kind ?? 'part';
+    this.shared = !!o.shared;       // geometry and material belong to someone else
+    this.ev = o.ev ?? 0;            // which crash it came from
     this.sleepTimer = 0;
     this.asleep = false;
     this.wet = false;
@@ -54,7 +56,9 @@ export class DebrisSystem {
     this.fx = effects;
     this.water = water;
     this.bodies = [];
-    this.max = 70;
+    this.max = 90;
+    /** ImpactSystem, when there is one: pits where pieces land, tracks where they slide, ground-dependent grip and bounce. */
+    this.impacts = null;
   }
 
   get count() { return this.bodies.length; }
@@ -68,7 +72,11 @@ export class DebrisSystem {
     this.scene.add(holder);
     const b = new Body({ ...o, object: holder });
     this.bodies.push(b);
-    while (this.bodies.length > this.max) this.remove(this.bodies.find((x) => x.asleep) ?? this.bodies[0]);
+    // room is made at the expense of scenery first (fallen trees, rocks, clods), wreckage last
+    const scenery = (x) => x.kind === 'tree' || x.kind === 'rock' || x.kind === 'clod';
+    while (this.bodies.length > this.max) {
+      this.remove(this.bodies.find((x) => x !== b && scenery(x) && x.asleep) ?? this.bodies.find((x) => x !== b && scenery(x)) ?? this.bodies.find((x) => x.asleep) ?? this.bodies[0]);
+    }
     return b;
   }
 
@@ -77,7 +85,7 @@ export class DebrisSystem {
     if (i >= 0) this.bodies.splice(i, 1);
     this.scene.remove(b.object);
     // tree geometry/materials are shared; aircraft parts own theirs
-    if (b.kind !== 'tree') b.object.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
+    if (b.kind !== 'tree' && !b.shared) b.object.traverse((o) => { o.geometry?.dispose(); o.material?.dispose?.(); });
   }
 
   clearFar(center, dist) {
@@ -127,14 +135,15 @@ export class DebrisSystem {
         const entering = submerged > 0 && !b.wet;
         b.wet = submerged > 0;
         if (entering && b.vel.length() > 4) {
-          this.fx.splash(b.pos, Math.min(b.vel.length(), 40) * 0.6);
-          this.water?.addRipple(b.pos.x, b.pos.z, Math.min(1.8, b.mass / 150));
+          if (this.impacts) this.impacts.waterEntry(b.pos, b.mass, b.vel.length(), b.kind);
+          else { this.fx.splash(b.pos, Math.min(b.vel.length(), 40) * 0.6); this.water?.addRipple(b.pos.x, b.pos.z, Math.min(1.8, b.mass / 150)); }
           b.burn = Math.min(b.burn, 0.5);
         }
       }
 
       // ground (and ice) contacts
       let contacts = 0;
+      const G = this.impacts && !liquid ? this.impacts.groundFor(b).G : null;
       for (const c of b.corners) {
         const p = _a.copy(c).applyQuaternion(b.quat).add(b.pos);
         let surface = w.groundHeight(p.x, p.z);
@@ -148,7 +157,7 @@ export class DebrisSystem {
         _vp.crossVectors(b.angVel, _r).add(b.vel);
         const vn = _vp.dot(_n);
         if (vn < 0) {
-          const e = vn < -2 ? b.restitution : 0;
+          const e = vn < -2 ? b.restitution * (G ? G.bounce : 1) : 0;
           _c.crossVectors(_r, _n);
           const denom = 1 / b.mass + _n.dot(_t.crossVectors(b.applyInvI(_c), _r));
           const jn = (-(1 + e) * vn) / denom;
@@ -161,15 +170,17 @@ export class DebrisSystem {
             _t.divideScalar(vt);
             _c.crossVectors(_r, _t);
             const dT = 1 / b.mass + _t.dot(_w.crossVectors(b.applyInvI(_c), _r));
-            const mu = iceHit ? 0.06 : b.friction;
+            const mu = iceHit ? 0.06 : b.friction * (G ? G.grip : 1);
             const jt = Math.min(vt / dT, mu * jn);
             b.applyImpulse(_b.copy(_t).multiplyScalar(-jt), _r);
           }
-          if (-vn > 6 && Math.random() < 0.5) this.fx.dust(p, b.vel, Math.min(2, -vn / 10));
+          if (G && !iceHit && -vn > 3) this.impacts.debrisHit(b, p, _n, -vn, _t.copy(_vp).addScaledVector(_n, -_vp.dot(_n)));
+          else if (-vn > 6 && Math.random() < 0.5) this.fx.dust(p, b.vel, Math.min(2, -vn / 10));
         }
         b.pos.addScaledVector(_n, pen * 0.4);   // positional correction
       }
 
+      if (G && contacts > 0) this.impacts.debrisSlide(b);
       // sleep when settled
       if (contacts > 0 && b.vel.lengthSq() < 0.05 && b.angVel.lengthSq() < 0.05) {
         b.sleepTimer += dt;

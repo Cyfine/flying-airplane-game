@@ -156,4 +156,16 @@ export const CARDS_EN = {
     tag: 'Stability', title: 'Static margin and the root locus',
     body: '<b>Static margin</b> = the distance from the centre of gravity to the neutral point. &gt;0 is a ball in a bowl, &lt;0 a ball on a hilltop. Drag the CG slider and watch the two <b>short-period</b> poles: a complex-conjugate pair → merging on the real axis → one crossing the imaginary axis into the right half-plane. These are the eigenvalues of the A matrix.',
   },
+  crater: {
+    tag: 'Impact', title: 'Impact craters',
+    body: 'How big the crater is follows the <b>π-group scaling</b> of planetary science: the mass of what arrives, the <b>component of its speed into the ground</b>, and the density and strength of the ground. Sand and snow give way easily; hard rock hardly at all. But an aircraft is not a meteorite: thin aluminium on firm soil just crumples, and only something as dense and hard as the <b>engine</b> goes in — real accident sites look just like that, the engine buried and the airframe spread on the surface. Come in flat and the normal speed is small: a shallow, long scar, with the wreckage thrown out along the heading. Investigators work <b>backwards</b> from that to the angle and speed of the impact. The scaling laws were measured at kilometres per second: on an aircraft they are an extrapolation, not a measurement.',
+  },
+  slide: {
+    tag: 'Impact', title: 'Avalanches and rockfall',
+    body: 'Snow slopes between 30° and 45° are the dangerous ones: steeper and the snow never stays, flatter and it will not slide. One skier is enough to break a slab loose; what is released then is the <b>slope\'s own potential energy</b>, orders of magnitude more than the impact brought. Here the slab is cut into parcels that slide over the terrain under the <b>Voellmy friction law</b>: deceleration = μ·g·cosθ + g·v²/(ξ·h). The dry term decides where it stops (only where the slope\'s tangent is below μ), the velocity-squared term how fast it gets — around a hundred kilometres an hour. Shouting almost never sets one off: sound pressure is far below the stress it takes. Rocks knocked loose on a steep face are the same story: gravity does the work.',
+  },
+  splash: {
+    tag: 'Impact', title: 'Water entry',
+    body: 'At speed, water is as hard as the ground: dynamic pressure is ½ρv², and water is 800 times as dense as air. The entry opens a <b>cavity</b> and throws up a crown around it; when the cavity closes, a column shoots up from the middle (a Worthington jet). The rings that follow do not spread at one speed: gravity waves on deep water are <b>dispersive</b>, ω² = g·k, so the longer the wave the faster it travels — long waves lead, short ones trail, and the rings keep drawing apart. This is the Cauchy–Poisson solution for a point disturbance: at time t and distance r the wavenumber is k = g·t²/(4r²). The bigger the cavity, the longer the dominant wave and the faster the rings.',
+  },
 };
